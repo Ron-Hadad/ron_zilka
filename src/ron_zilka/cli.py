@@ -23,11 +23,14 @@ from ron_zilka.models import Source
 from ron_zilka.pipeline import collect as collect_listings
 from ron_zilka.pipeline import enrich_missing_parcels
 from ron_zilka.sources.base import FetchOptions
-from ron_zilka.sources.registry import open_source
+from ron_zilka.sources.browser import BrowserSetupError, install_chromium, verify_browser
+from ron_zilka.sources.registry import open_source, uses_browser
 
 app = typer.Typer(help="Collect and analyze for-sale property listings.", no_args_is_help=True)
 db_app = typer.Typer(help="Database maintenance.", no_args_is_help=True)
+browser_app = typer.Typer(help="Playwright browser setup and diagnostics.", no_args_is_help=True)
 app.add_typer(db_app, name="db")
+app.add_typer(browser_app, name="browser")
 
 log = get_logger(__name__)
 
@@ -77,6 +80,55 @@ def db_upgrade() -> None:
     settings = get_settings()
     _prepare_database(settings)
     typer.echo(f"Database is up to date: {settings.resolved_database_url}")
+
+
+@browser_app.command("install")
+def browser_install(
+    with_deps: Annotated[
+        bool,
+        typer.Option(
+            "--with-deps",
+            help="Also install OS libraries required by Chromium (may require sudo on Linux).",
+        ),
+    ] = False,
+) -> None:
+    """Install Playwright Chromium for Yad2 and Madlan."""
+    try:
+        install_chromium(with_deps=with_deps)
+    except BrowserSetupError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo("Playwright Chromium is installed.")
+
+
+@browser_app.command("check")
+def browser_check(
+    headed: Annotated[
+        bool, typer.Option(help="Verify headed browser launch (requires a display).")
+    ] = False,
+) -> None:
+    """Verify that Playwright Chromium is installed and can launch."""
+    settings = get_settings()
+    try:
+        result = asyncio.run(verify_browser(settings, headed=headed))
+    except BrowserSetupError as error:
+        typer.echo(f"Browser check failed: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    mode = "headed" if result.headed else "headless"
+    target = (
+        f"channel={result.channel}"
+        if result.channel
+        else str(result.executable_path or "playwright-managed")
+    )
+    typer.echo(f"Browser check passed ({mode}): {target}")
+    if result.browsers_path_env:
+        typer.echo(f"PLAYWRIGHT_BROWSERS_PATH={result.browsers_path_env}")
+    if result.headed_executable_exists is False:
+        typer.echo(
+            "Warning: headed Chromium binary is missing; run `ron-zilka browser install` "
+            "before using `--headed`.",
+            err=True,
+        )
 
 
 @app.command()
@@ -129,9 +181,14 @@ async def _collect(
 ) -> list[str]:
     session_factory = _prepare_database(settings)
     failed: list[str] = []
+    browser_setup_failed = False
     async with make_client(settings) as client:
         parcel_lookup = _parcel_lookup(city, client, session_factory) if enrich else None
         for source in sources:
+            if browser_setup_failed and uses_browser(source):
+                log.warning("collect.skipped", source=source, reason="browser setup failed")
+                failed.append(source.value)
+                continue
             try:
                 async with open_source(
                     source,
@@ -153,6 +210,11 @@ async def _collect(
                     f"{stats.price_changes} price changes, {stats.enriched} parcels looked up, "
                     f"{stats.deactivated} no longer listed"
                 )
+            except BrowserSetupError as error:
+                browser_setup_failed = True
+                log.error("collect.browser_setup_failed", source=source)
+                typer.echo(f"Browser setup error: {error}", err=True)
+                failed.append(source.value)
             except Exception as error:
                 log.error("collect.failed", source=source, error=str(error))
                 failed.append(source.value)

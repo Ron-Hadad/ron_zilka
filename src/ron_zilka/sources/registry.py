@@ -12,6 +12,11 @@ from ron_zilka.models import Source
 from ron_zilka.sources.base import FetchOptions, ListingSource
 
 
+def uses_browser(source: Source) -> bool:
+    """Return True if the source requires a Playwright browser session."""
+    return source is not Source.BIDSPIRIT
+
+
 @asynccontextmanager
 async def open_source(
     source: Source,

@@ -2,8 +2,9 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,7 +37,25 @@ class Settings(BaseSettings):
         default=None,
         description="Persistent Playwright profile. Defaults to `data_dir/browser-profile`.",
     )
+    browser_executable_path: Path | None = Field(
+        default=None,
+        description="Optional path to a local Chromium/Chrome executable.",
+    )
+    browser_channel: str | None = Field(
+        default=None,
+        description="Optional Playwright browser channel (for example: 'chrome', 'msedge').",
+    )
+    auto_install_browser: bool = Field(
+        default=False,
+        description="Download Playwright Chromium automatically if the browser binary is missing.",
+    )
     captcha_wait_seconds: float = 180.0
+
+    @model_validator(mode="after")
+    def _validate_browser_target(self) -> Self:
+        if self.browser_executable_path is not None and self.browser_channel is not None:
+            raise ValueError("Set either browser_executable_path or browser_channel, not both.")
+        return self
 
     @property
     def resolved_database_url(self) -> str:

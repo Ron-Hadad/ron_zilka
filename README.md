@@ -42,13 +42,15 @@ house, dual-family, cottage, duplex and other. Detection runs on the listing tex
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-playwright install chromium
-sudo .venv/bin/playwright install-deps chromium   # system libraries; once per machine
+ron-zilka browser install
+sudo .venv/bin/python -m playwright install-deps chromium   # system libraries; once per machine
+ron-zilka browser check
 ```
 
 On WSL, `install-deps` is the step that needs `sudo`. Without it, Chromium fails to start
 with exit code 127 (missing `libnss3`, `libnspr4` or `libasound2`). For a headed browser
-window on WSL you need WSLg (Windows 11) or an X server.
+window on WSL you need WSLg (Windows 11) or an X server (check with
+`ron-zilka browser check --headed`).
 
 ## Usage
 
@@ -97,6 +99,9 @@ file:
 | `RON_ZILKA_DATABASE_URL` | SQLite in the data dir | Any SQLAlchemy URL |
 | `RON_ZILKA_MIN_DELAY_SECONDS` / `RON_ZILKA_MAX_DELAY_SECONDS` | `3` / `8` | Random pause between browser page loads |
 | `RON_ZILKA_HEADLESS` | `true` | `false` always shows the browser |
+| `RON_ZILKA_BROWSER_EXECUTABLE_PATH` | unset | Optional path to a local Chromium/Chrome binary |
+| `RON_ZILKA_BROWSER_CHANNEL` | unset | Optional Playwright channel (e.g. `chrome`, `msedge`) |
+| `RON_ZILKA_AUTO_INSTALL_BROWSER` | `false` | `true` installs Playwright Chromium automatically if missing |
 | `RON_ZILKA_CAPTCHA_WAIT_SECONDS` | `180` | How long a headed run waits for you to solve a challenge |
 
 ## Sources
