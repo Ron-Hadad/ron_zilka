@@ -1,0 +1,70 @@
+{
+ "schema": "bidspirit-bots-feed/1",
+ "catalogsCount": 3,
+ "catalogs": [
+  {
+   "date": "2026-12-21",
+   "timedAuction": false,
+   "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/iclaw-nadlan/83170",
+   "availableLots": 1,
+   "idInApp": 226,
+   "type": "auction",
+   "url": "https://houses.bidspirit.com/ui/catalog/auction/iclaw-nadlan/83170?from=feed",
+   "name": {
+    "he": "תאריך אחרון להציע הצעות - דירה בתל אביב מכונס נכסים"
+   },
+   "lotsCount": 1,
+   "currency": "ILS",
+   "time": "16:00",
+   "state": "READY",
+   "contentType": "REAL_ESTATE",
+   "soldLots": 0,
+   "key": 83170
+  },
+  {
+   "date": "2026-11-22",
+   "timedAuction": false,
+   "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/iclaw-nadlan/82904",
+   "availableLots": 0,
+   "idInApp": 225,
+   "type": "auction",
+   "url": "https://houses.bidspirit.com/ui/catalog/auction/iclaw-nadlan/82904?from=feed",
+   "name": {
+    "he": "הזמנה להציע הצעות - דירה בהרצליה מכונס נכסים"
+   },
+   "lotsCount": 1,
+   "currency": "ILS",
+   "time": "14:00",
+   "state": "ENDED",
+   "contentType": "REAL_ESTATE",
+   "soldLots": 0,
+   "key": 82904
+  },
+  {
+   "date": "2026-05-24",
+   "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/iclaw-nadlan/74253",
+   "lotsCount": 1,
+   "currency": "ILS",
+   "availableLots": 0,
+   "idInApp": 224,
+   "type": "auction",
+   "contentType": "REAL_ESTATE",
+   "soldLots": 1,
+   "key": 74253,
+   "url": "https://houses.bidspirit.com/ui/catalog/auction/iclaw-nadlan/74253?from=feed"
+  }
+ ],
+ "house": {
+  "country": "IL",
+  "feedUrl": "https://ai.bidspirit.com/services/bots/houses/iclaw-nadlan",
+  "code": "iclaw-nadlan",
+  "address": {
+   "he": "דרך מנחם בגין 7, בית גיבור ספורט, רמת גן."
+  },
+  "name": {
+   "he": "נחום, גלמן, כהן ושות' - משרד עורכי דין"
+  },
+  "region": "IL",
+  "url": "https://houses.bidspirit.com/ui/houses/iclaw-nadlan?from=feed"
+ }
+}

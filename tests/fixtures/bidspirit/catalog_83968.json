@@ -1,0 +1,81 @@
+{
+ "lots": [
+  {
+   "sold": false,
+   "images": [
+    "https://bidspirit-images.global.ssl.fastly.net/ccr-law-nadlan/cloned-images/17262/001/001.jpg",
+    "https://bidspirit-images.global.ssl.fastly.net/ccr-law-nadlan/cloned-images/17262/002/002.jpg"
+   ],
+   "lastUpdate": "2026-11-23T08:29:42.713Z",
+   "available": true,
+   "realEstate": {
+    "parking": "יש",
+    "rooms": 4,
+    "address": "עמל 33/15",
+    "city": "רמת גן",
+    "balconies": 1,
+    "description": "דירה, רמת גן, עמל 33/15",
+    "floorsInBuilding": 7,
+    "mamad": "יש",
+    "latestDateForBidsHour": "16:00",
+    "elevator": "יש",
+    "size": 73,
+    "plot": "636",
+    "propertyType": "דירה",
+    "block": "6204",
+    "neighborhood": "נחלת גנים",
+    "floor": 5,
+    "subPlot": "17"
+   },
+   "currency": "ILS",
+   "id": 17262,
+   "lotNumber": "1",
+   "url": "https://houses.bidspirit.com/ui/lotPage/ccr-law-nadlan/source/catalog/auction/83968/lot/17262/view?from=feed"
+  }
+ ],
+ "schema": "bidspirit-bots-feed/1",
+ "catalog": {
+  "timedAuction": false,
+  "date": "2026-12-24",
+  "liveAuctionDisabled": true,
+  "type": "auction",
+  "catalogOnly": false,
+  "buyersPremiumPercent": 0,
+  "lotsCount": 1,
+  "currency": "ILS",
+  "state": "READY",
+  "contentType": "REAL_ESTATE",
+  "key": 83968,
+  "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/ccr-law-nadlan/83968",
+  "address": {
+   "he": "רחוב הרצל 23ב', חדרה"
+  },
+  "startPricesHidden": true,
+  "aiDescriptionsCount": 0,
+  "unknownExactDate": false,
+  "idInApp": 280,
+  "version": "2026-11-23_09-30-24",
+  "itemsPriceIncludesVat": false,
+  "url": "https://houses.bidspirit.com/ui/catalog/auction/ccr-law-nadlan/83968?from=feed",
+  "aiDescriptions": "none",
+  "lastUpdate": "2026-11-23T09:30:24.235Z",
+  "name": {
+   "he": "מכר בכינוס נכסים - דירה ברמת גן"
+  },
+  "soldPricesHidden": true,
+  "time": "16:00"
+ },
+ "house": {
+  "country": "IL",
+  "feedUrl": "https://ai.bidspirit.com/services/bots/houses/ccr-law-nadlan",
+  "code": "ccr-law-nadlan",
+  "address": {
+   "he": "רחוב הרצל 23ב', חדרה"
+  },
+  "name": {
+   "he": "חכם, רם ושות' - משרד עו\"ד"
+  },
+  "region": "IL",
+  "url": "https://houses.bidspirit.com/ui/houses/ccr-law-nadlan?from=feed"
+ }
+}

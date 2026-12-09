@@ -1,0 +1,15 @@
+{
+ "displayFieldName": "t_ktovet_melea",
+ "features": [
+  {
+   "attributes": {
+    "t_rechov": "מרשל לואי",
+    "ms_bayit": 43,
+    "ms_gush": 6212,
+    "ms_chelka": 1107,
+    "lat": 32.092652,
+    "lon": 34.790281
+   }
+  }
+ ]
+}

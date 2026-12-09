@@ -1,0 +1,145 @@
+{
+ "displayFieldName": "t_ktovet_melea",
+ "features": [
+  {
+   "attributes": {
+    "t_rechov": "ארזי יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6628,
+    "ms_chelka": 279,
+    "lat": 32.119338,
+    "lon": 34.803902
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "יהודה מרגוזה",
+    "ms_bayit": 12,
+    "ms_gush": 7079,
+    "ms_chelka": 27,
+    "lat": 32.052082,
+    "lon": 34.755586
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "יהודה הימית",
+    "ms_bayit": 12,
+    "ms_gush": 7076,
+    "ms_chelka": 84,
+    "lat": 32.049787,
+    "lon": 34.757976
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "גור יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6108,
+    "ms_chelka": 402,
+    "lat": 32.086365,
+    "lon": 34.795019
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "יהודה הלוי",
+    "ms_bayit": 12,
+    "ms_gush": 6923,
+    "ms_chelka": 35,
+    "lat": 32.061161,
+    "lon": 34.768802
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "יהודה המכבי",
+    "ms_bayit": 12,
+    "ms_gush": 6212,
+    "ms_chelka": 543,
+    "lat": 32.09361,
+    "lon": 34.786228
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "קרני יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6771,
+    "ms_chelka": 43,
+    "lat": 32.105807,
+    "lon": 34.794053
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "גבעת בן יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6971,
+    "ms_chelka": 2,
+    "lat": 32.050785,
+    "lon": 34.779301
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "וולמן יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6623,
+    "ms_chelka": 929,
+    "lat": 32.114843,
+    "lon": 34.82644
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "חיוג יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6972,
+    "ms_chelka": 178,
+    "lat": 32.053431,
+    "lon": 34.775608
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "עמיחי יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6885,
+    "ms_chelka": 52,
+    "lat": 32.10991,
+    "lon": 34.787677
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "רבי יהודה חסיד",
+    "ms_bayit": 12,
+    "ms_gush": 7422,
+    "ms_chelka": 48,
+    "lat": 32.063259,
+    "lon": 34.768078
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "בן יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 6910,
+    "ms_chelka": 94,
+    "lat": 32.074256,
+    "lon": 34.768264
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "בורלא יהודה",
+    "ms_bayit": 12,
+    "ms_gush": 7222,
+    "ms_chelka": 32,
+    "lat": 32.105944,
+    "lon": 34.791013
+   }
+  }
+ ]
+}

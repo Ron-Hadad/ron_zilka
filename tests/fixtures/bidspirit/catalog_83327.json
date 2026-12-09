@@ -1,0 +1,75 @@
+{
+ "lots": [
+  {
+   "sold": false,
+   "images": [
+    "https://bidspirit-images.global.ssl.fastly.net/shefler-law/cloned-images/17231/002/002.png",
+    "https://bidspirit-images.global.ssl.fastly.net/shefler-law/cloned-images/17231/001/001.png"
+   ],
+   "lastUpdate": "2026-12-03T07:21:49.967Z",
+   "available": true,
+   "realEstate": {
+    "latestDateForBidsHour": "12:00",
+    "notes": "מלוא זכויות הבעלות הפרטית במושע\n (חלקים בלתי מסוימים)\nבאזור התעסוקה וההתחדשות העירונית\n\"דרום שכונת מונטפיורי\"",
+    "address": "רחוב הרכב 9",
+    "city": "תל אביב-יפו",
+    "plot": "חלק מחלקה 1",
+    "propertyType": "מגרש",
+    "description": "מגרש, תל אביב-יפו, רחוב הרכב 9",
+    "block": "067",
+    "neighborhood": "מונטיפיורי"
+   },
+   "currency": "ILS",
+   "id": 17231,
+   "lotNumber": "1",
+   "url": "https://houses.bidspirit.com/ui/lotPage/shefler-law/source/catalog/auction/83327/lot/17231/view?from=feed"
+  }
+ ],
+ "schema": "bidspirit-bots-feed/1",
+ "catalog": {
+  "timedAuction": false,
+  "date": "2026-12-16",
+  "shortDetails": {
+   "he": "לרכישת מגרש ברחוב הרכב בשכונת מונטיפיורי בתל אביב"
+  },
+  "liveAuctionDisabled": true,
+  "type": "auction",
+  "catalogOnly": false,
+  "lotsCount": 1,
+  "currency": "ILS",
+  "state": "READY",
+  "contentType": "REAL_ESTATE",
+  "key": 83327,
+  "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/shefler-law/83327",
+  "address": {
+   "he": "אבא הלל 7 (בית סילבר) רמת גן"
+  },
+  "startPricesHidden": true,
+  "aiDescriptionsCount": 0,
+  "unknownExactDate": false,
+  "idInApp": 232,
+  "version": "2026-12-03_07-21-52",
+  "itemsPriceIncludesVat": false,
+  "url": "https://houses.bidspirit.com/ui/catalog/auction/shefler-law/83327?from=feed",
+  "aiDescriptions": "none",
+  "lastUpdate": "2026-12-03T07:21:52.358Z",
+  "name": {
+   "he": "תאריך אחרון להציע הצעות - נכס בתל אביב מנאמן"
+  },
+  "soldPricesHidden": true,
+  "time": "12:00"
+ },
+ "house": {
+  "country": "IL",
+  "feedUrl": "https://ai.bidspirit.com/services/bots/houses/shefler-law",
+  "code": "shefler-law",
+  "address": {
+   "he": "אבא הלל 7 (בית סילבר) רמת גן"
+  },
+  "name": {
+   "he": "משרד שפלר ושות׳ עורכי דין ומגשרים"
+  },
+  "region": "IL",
+  "url": "https://houses.bidspirit.com/ui/houses/shefler-law?from=feed"
+ }
+}

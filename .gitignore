@@ -24,6 +24,9 @@ dist/
 htmlcov/
 coverage.xml
 
+# Collected data, database and browser profile
+data/
+
 # Environment variables & local secrets
 .env
 .env.*

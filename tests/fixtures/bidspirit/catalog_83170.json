@@ -1,0 +1,72 @@
+{
+ "lots": [
+  {
+   "sold": false,
+   "lastUpdate": "2026-12-08T10:38:36.197Z",
+   "available": true,
+   "realEstate": {
+    "latestDateForBidsHour": "16:00",
+    "notes": "דירת תמורה מס' 19 (זמני) \nהנכס כולל את הזכות \nלקבלת דירת תמורה בת 4 חדרים,\n בקומה 4\nבשטח של כ-89 מ\"ר \nבתוספת מרפסת שמש\nבשטח של כ-12 מ\"ר,\nלה צמודים חניה ומחסן, \nבבניין מגורים חדש בן 8 קומות \nהמצוי בשלבי הקמה\nוהכל בהתאם להסכם תמ\"א 38\n(הריסה ובניה) \nולהסכם משולש עם המממן של הפרויקט",
+    "address": "רחוב לואי מרשל 43 (פינת ויצמן 109)",
+    "city": "תל אביב יפו",
+    "plot": "1107",
+    "propertyType": "דירה",
+    "description": "דירה, תל אביב יפו, רחוב לואי מרשל 43 (פינת ויצמן 109)",
+    "block": "6212",
+    "subPlot": "13"
+   },
+   "currency": "ILS",
+   "id": 17210,
+   "lotNumber": "1",
+   "url": "https://houses.bidspirit.com/ui/lotPage/iclaw-nadlan/source/catalog/auction/83170/lot/17210/view?from=feed"
+  }
+ ],
+ "schema": "bidspirit-bots-feed/1",
+ "catalog": {
+  "timedAuction": false,
+  "date": "2026-12-21",
+  "shortDetails": {
+   "he": "רכישת נכס בפרויקט תמ&quot;א 38 ברחוב לואי מרשל בתל אביב"
+  },
+  "liveAuctionDisabled": true,
+  "type": "auction",
+  "catalogOnly": false,
+  "buyersPremiumPercent": 0,
+  "lotsCount": 1,
+  "currency": "ILS",
+  "state": "READY",
+  "contentType": "REAL_ESTATE",
+  "key": 83170,
+  "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/iclaw-nadlan/83170",
+  "address": {
+   "he": "דרך מנחם בגין 7, בית גיבור ספורט, רמת גן."
+  },
+  "startPricesHidden": true,
+  "aiDescriptionsCount": 0,
+  "unknownExactDate": false,
+  "idInApp": 226,
+  "version": "2026-12-08_10-38-38",
+  "itemsPriceIncludesVat": false,
+  "url": "https://houses.bidspirit.com/ui/catalog/auction/iclaw-nadlan/83170?from=feed",
+  "aiDescriptions": "none",
+  "lastUpdate": "2026-12-08T10:38:38.482Z",
+  "name": {
+   "he": "תאריך אחרון להציע הצעות - דירה בתל אביב מכונס נכסים"
+  },
+  "soldPricesHidden": true,
+  "time": "16:00"
+ },
+ "house": {
+  "country": "IL",
+  "feedUrl": "https://ai.bidspirit.com/services/bots/houses/iclaw-nadlan",
+  "code": "iclaw-nadlan",
+  "address": {
+   "he": "דרך מנחם בגין 7, בית גיבור ספורט, רמת גן."
+  },
+  "name": {
+   "he": "נחום, גלמן, כהן ושות' - משרד עורכי דין"
+  },
+  "region": "IL",
+  "url": "https://houses.bidspirit.com/ui/houses/iclaw-nadlan?from=feed"
+ }
+}

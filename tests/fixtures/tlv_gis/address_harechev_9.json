@@ -1,0 +1,25 @@
+{
+ "displayFieldName": "t_ktovet_melea",
+ "features": [
+  {
+   "attributes": {
+    "t_rechov": "הרכבי אברהם",
+    "ms_bayit": 9,
+    "ms_gush": 6133,
+    "ms_chelka": 999,
+    "lat": 32.060674,
+    "lon": 34.801026
+   }
+  },
+  {
+   "attributes": {
+    "t_rechov": "הרכב",
+    "ms_bayit": 9,
+    "ms_gush": 7067,
+    "ms_chelka": 1,
+    "lat": 32.062931,
+    "lon": 34.78667
+   }
+  }
+ ]
+}

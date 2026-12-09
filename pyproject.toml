@@ -8,14 +8,31 @@ version = "0.1.0"
 description = "Identify real estate investment opportunities by comparing approved vs. utilized building rights."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "alembic>=1.13",
+    "httpx>=0.27",
+    "openpyxl>=3.1",
+    "phonenumbers>=8.13",
+    "playwright>=1.47",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+    "sqlalchemy>=2.0",
+    "structlog>=24.4",
+    "tenacity>=9.0",
+    "typer>=0.12",
+]
 
 [project.optional-dependencies]
 dev = [
     "mypy>=1.11",
     "pytest>=8.3",
+    "respx>=0.21",
     "ruff>=0.6",
+    "types-openpyxl>=3.1",
 ]
+
+[project.scripts]
+ron-zilka = "ron_zilka.cli:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ron_zilka"]
@@ -36,13 +53,23 @@ select = [
     "SIM", # flake8-simplify
     "RUF", # ruff-specific rules
 ]
+# Hebrew text is domain data here; its letters are not confusable look-alikes.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-local-folder = ["support"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+pythonpath = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not live"]
+markers = [
+    "live: talks to the real sites; run manually with `pytest -m live`",
+]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "src"
+mypy_path = "src:tests"
+explicit_package_bases = true
 files = ["src", "tests"]

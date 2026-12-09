@@ -1,0 +1,70 @@
+{
+ "schema": "bidspirit-bots-feed/1",
+ "catalogsCount": 3,
+ "catalogs": [
+  {
+   "date": "2026-12-24",
+   "timedAuction": false,
+   "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/ccr-law-nadlan/83968",
+   "availableLots": 1,
+   "idInApp": 280,
+   "type": "auction",
+   "url": "https://houses.bidspirit.com/ui/catalog/auction/ccr-law-nadlan/83968?from=feed",
+   "name": {
+    "he": "מכר בכינוס נכסים - דירה ברמת גן"
+   },
+   "lotsCount": 1,
+   "currency": "ILS",
+   "time": "16:00",
+   "state": "READY",
+   "contentType": "REAL_ESTATE",
+   "soldLots": 0,
+   "key": 83968
+  },
+  {
+   "date": "2026-12-03",
+   "timedAuction": false,
+   "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/ccr-law-nadlan/83257",
+   "availableLots": 0,
+   "idInApp": 279,
+   "type": "auction",
+   "url": "https://houses.bidspirit.com/ui/catalog/auction/ccr-law-nadlan/83257?from=feed",
+   "name": {
+    "he": "מכר בכינוס נכסים - רחוב קיבוץ גלויות 46 נהריה"
+   },
+   "lotsCount": 1,
+   "currency": "ILS",
+   "time": "16:00",
+   "state": "ENDED",
+   "contentType": "REAL_ESTATE",
+   "soldLots": 0,
+   "key": 83257
+  },
+  {
+   "date": "2026-09-03",
+   "feedUrl": "https://ai.bidspirit.com/services/bots/catalogs/ccr-law-nadlan/78924",
+   "lotsCount": 1,
+   "currency": "ILS",
+   "availableLots": 0,
+   "idInApp": 274,
+   "type": "auction",
+   "contentType": "REAL_ESTATE",
+   "soldLots": 0,
+   "key": 78924,
+   "url": "https://houses.bidspirit.com/ui/catalog/auction/ccr-law-nadlan/78924?from=feed"
+  }
+ ],
+ "house": {
+  "country": "IL",
+  "feedUrl": "https://ai.bidspirit.com/services/bots/houses/ccr-law-nadlan",
+  "code": "ccr-law-nadlan",
+  "address": {
+   "he": "רחוב הרצל 23ב', חדרה"
+  },
+  "name": {
+   "he": "חכם, רם ושות' - משרד עו\"ד"
+  },
+  "region": "IL",
+  "url": "https://houses.bidspirit.com/ui/houses/ccr-law-nadlan?from=feed"
+ }
+}
