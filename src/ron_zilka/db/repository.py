@@ -1,23 +1,34 @@
 """Data access for listings, price history, crawl runs and caches."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import select, tuple_, update
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from ron_zilka.db.schema import (
     CrawlRunRow,
     GisCacheRow,
     HttpCacheRow,
     ListingRow,
+    ParcelPlanRow,
+    ParcelRow,
     PriceHistoryRow,
+    RightsItemRow,
+    RightsReportRow,
 )
 from ron_zilka.http_client import CachedResponse
 from ron_zilka.models import Listing, Source, utcnow
+from ron_zilka.rights.models import (
+    ParcelContext,
+    ParsedSheet,
+    RightsSummary,
+    SheetIndex,
+    SheetOption,
+)
 
 # Values that enrichment or an opt-in collection step may have filled in. A later plain
 # collection that lacks them must not erase them.
@@ -218,3 +229,211 @@ class GisCacheRepository:
                 session.add(GisCacheRow(key=key, payload=payload))
             else:
                 row.payload, row.fetched_at = payload, utcnow()
+
+
+ParcelKey = tuple[int, int]
+
+_SUMMARY_FIELDS = tuple(RightsSummary.model_fields)
+_CONTEXT_FIELDS = tuple(ParcelContext.model_fields)
+
+
+class ParcelRepository:
+    """Parcels, their rights sheets (one report per option) and listed plans."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get(self, city: str, gush: int, helka: int) -> ParcelRow | None:
+        return self._session.scalars(
+            select(ParcelRow).where(
+                ParcelRow.city == city, ParcelRow.gush == gush, ParcelRow.helka == helka
+            )
+        ).one_or_none()
+
+    def get_or_create(self, city: str, gush: int, helka: int) -> ParcelRow:
+        parcel = self.get(city, gush, helka)
+        if parcel is None:
+            parcel = ParcelRow(city=city, gush=gush, helka=helka)
+            self._session.add(parcel)
+            self._session.flush()
+        return parcel
+
+    def parcels_to_fetch(
+        self,
+        *,
+        city: str,
+        max_age: timedelta,
+        refresh: bool = False,
+        limit: int | None = None,
+    ) -> list[ParcelKey]:
+        """Parcels of active listings whose rights sheet is missing or older than `max_age`."""
+        listed = (
+            select(ListingRow.gush, ListingRow.helka)
+            .where(
+                ListingRow.city == city,
+                ListingRow.is_active.is_(True),
+                ListingRow.gush.is_not(None),
+                ListingRow.helka.is_not(None),
+            )
+            .distinct()
+            .order_by(ListingRow.gush, ListingRow.helka)
+        )
+        keys = [
+            (gush, helka)
+            for gush, helka in self._session.execute(listed)
+            if gush is not None and helka is not None
+        ]
+        if not refresh:
+            cutoff = utcnow() - max_age
+            fresh = {
+                (parcel.gush, parcel.helka)
+                for parcel in self._session.scalars(
+                    select(ParcelRow).where(
+                        ParcelRow.city == city, ParcelRow.rights_fetched_at >= cutoff
+                    )
+                )
+            }
+            keys = [key for key in keys if key not in fresh]
+        return keys[:limit] if limit is not None else keys
+
+    def record_index(self, parcel: ParcelRow, index: SheetIndex) -> None:
+        parcel.migrash = index.migrash
+        parcel.gush_status = index.gush_status
+        self._session.flush()
+
+    def save_report(
+        self,
+        parcel: ParcelRow,
+        option: SheetOption,
+        *,
+        pdf_path: str,
+        pdf_sha256: str,
+        fetched_at: datetime | None = None,
+    ) -> RightsReportRow:
+        report = next((r for r in parcel.reports if r.option_code == option.code), None)
+        if report is None:
+            report = RightsReportRow(
+                option_code=option.code, option_label=option.label, pdf_path="", pdf_sha256=""
+            )
+            parcel.reports.append(report)
+        report.option_label = option.label
+        report.pdf_path = pdf_path
+        report.pdf_sha256 = pdf_sha256
+        report.fetched_at = fetched_at or utcnow()
+        self._session.flush()
+        return report
+
+    def drop_reports_except(self, parcel: ParcelRow, option_codes: Iterable[str]) -> None:
+        """Forget report options the municipality no longer offers for this parcel."""
+        keep = set(option_codes)
+        parcel.reports = [report for report in parcel.reports if report.option_code in keep]
+        self._session.flush()
+
+    def apply_parse(
+        self,
+        report: RightsReportRow,
+        sheet: ParsedSheet | None,
+        summary: RightsSummary | None,
+        *,
+        error: str | None = None,
+    ) -> None:
+        report.parsed_at = utcnow()
+        report.parse_error = error
+        report.parser_version = sheet.parser_version if sheet else None
+        report.produced_on = sheet.produced_on if sheet else None
+        report.sections = dict(sheet.sections) if sheet else {}
+        report.items = [
+            RightsItemRow(
+                position=item.position,
+                name=item.right,
+                structure=item.structure,
+                floor=item.floor,
+                location=item.location,
+                value_text=item.value_text,
+                value=item.value,
+                unit=item.unit,
+                qualifier=item.qualifier,
+                use=item.use,
+                plan=item.plan,
+                note=item.note,
+            )
+            for item in (sheet.items if sheet else [])
+        ]
+        values = (summary or RightsSummary()).model_dump(mode="json")
+        for field in _SUMMARY_FIELDS:
+            setattr(report, field, values[field])
+        if summary is None:
+            report.rights_model = None
+        self._session.flush()
+
+    def apply_sheet(self, parcel: ParcelRow, sheet: ParsedSheet) -> None:
+        """Copy parcel-level facts (address, lot, plans, alerts) from a parsed sheet."""
+        parcel.street = sheet.street
+        parcel.street_code = sheet.street_code
+        parcel.house_number = sheet.house_number
+        parcel.road_width_m = sheet.road_width_m
+        parcel.front_line_m = sheet.front_line_m
+        parcel.lot_area_sqm = sheet.lot_area_sqm
+        parcel.rights_area_sqm = sheet.rights_area_sqm
+        parcel.land_uses = list(sheet.land_uses)
+        parcel.lot_notes = list(sheet.lot_notes)
+        parcel.alerts = [alert.model_dump(mode="json") for alert in sheet.alerts]
+        parcel.policies = [policy.model_dump(mode="json") for policy in sheet.policies]
+        if sheet.gush_status:
+            parcel.gush_status = sheet.gush_status
+        parcel.plans = [
+            ParcelPlanRow(
+                number=plan.number,
+                scope=plan.scope.value,
+                status=plan.status.value,
+                name=plan.name,
+                mavat_number=plan.mavat_number,
+                deposited_on=plan.deposited_on,
+                approved_on=plan.approved_on,
+                section_77_on=plan.section_77_on,
+                section_78_on=plan.section_78_on,
+                publication=plan.publication,
+            )
+            for plan in sheet.plans
+        ]
+        self._session.flush()
+
+    def apply_context(self, parcel: ParcelRow, context: ParcelContext) -> None:
+        for field in _CONTEXT_FIELDS:
+            setattr(parcel, field, getattr(context, field))
+        parcel.context_fetched_at = utcnow()
+        self._session.flush()
+
+    def mark_fetched(self, parcel: ParcelRow, *, error: str | None = None) -> None:
+        parcel.rights_fetched_at = utcnow()
+        parcel.rights_error = error
+        self._session.flush()
+
+    def reports(self, *, city: str | None = None) -> Sequence[RightsReportRow]:
+        query = (
+            select(RightsReportRow).join(ParcelRow).options(selectinload(RightsReportRow.parcel))
+        )
+        if city:
+            query = query.where(ParcelRow.city == city)
+        return self._session.scalars(query.order_by(RightsReportRow.id)).all()
+
+    def by_keys(self, city: str, keys: Iterable[ParcelKey]) -> dict[ParcelKey, ParcelRow]:
+        """Parcels with their reports, items and plans loaded, for export."""
+        wanted = sorted(set(keys))
+        found: dict[ParcelKey, ParcelRow] = {}
+        for start in range(0, len(wanted), 500):
+            chunk = wanted[start : start + 500]
+            query = (
+                select(ParcelRow)
+                .where(
+                    ParcelRow.city == city,
+                    tuple_(ParcelRow.gush, ParcelRow.helka).in_(chunk),
+                )
+                .options(
+                    selectinload(ParcelRow.reports).selectinload(RightsReportRow.items),
+                    selectinload(ParcelRow.plans),
+                )
+            )
+            for parcel in self._session.scalars(query):
+                found[(parcel.gush, parcel.helka)] = parcel
+        return found

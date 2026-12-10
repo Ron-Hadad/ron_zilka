@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     min_delay_seconds: float = 3.0
     max_delay_seconds: float = 8.0
 
+    rights_timeout_seconds: float = 60.0
+    rights_concurrency: int = 2
+    rights_min_delay_seconds: float = 1.0
+    rights_max_delay_seconds: float = 3.0
+    rights_max_age_days: int = 90
+
     headless: bool = True
     browser_profile_dir: Path | None = Field(
         default=None,
@@ -66,6 +72,10 @@ class Settings(BaseSettings):
     @property
     def resolved_browser_profile_dir(self) -> Path:
         return self.browser_profile_dir or self.data_dir / "browser-profile"
+
+    @property
+    def rights_dir(self) -> Path:
+        return self.data_dir / "rights"
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

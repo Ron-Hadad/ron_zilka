@@ -1,7 +1,7 @@
 """Command-line interface: `ron-zilka --help`."""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -13,15 +13,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from ron_zilka.cities import CITIES, City, get_city
 from ron_zilka.config import Settings, get_settings
 from ron_zilka.db.engine import make_engine, make_session_factory, upgrade_database
-from ron_zilka.db.repository import GisCacheRepository, ListingRepository
+from ron_zilka.db.repository import GisCacheRepository, ListingRepository, ParcelRepository
+from ron_zilka.db.schema import ParcelRow
 from ron_zilka.enrich import ParcelLookup
 from ron_zilka.enrich.tlv_gis import TelAvivGis
+from ron_zilka.enrich.tlv_parcel_context import TelAvivParcelContext
 from ron_zilka.export import ExportFormat, export_listings
 from ron_zilka.http_client import make_client
 from ron_zilka.log import configure_logging, get_logger
-from ron_zilka.models import Source
+from ron_zilka.models import Source, utcnow
 from ron_zilka.pipeline import collect as collect_listings
-from ron_zilka.pipeline import enrich_missing_parcels
+from ron_zilka.pipeline import enrich_missing_parcels, enrich_rights, reparse_rights
+from ron_zilka.rights import ParcelContextProvider, RightsProvider
+from ron_zilka.rights.tlv_sheet import TelAvivRightsSheet
 from ron_zilka.sources.base import FetchOptions
 from ron_zilka.sources.browser import BrowserSetupError, install_chromium, verify_browser
 from ron_zilka.sources.registry import open_source, uses_browser
@@ -29,8 +33,12 @@ from ron_zilka.sources.registry import open_source, uses_browser
 app = typer.Typer(help="Collect and analyze for-sale property listings.", no_args_is_help=True)
 db_app = typer.Typer(help="Database maintenance.", no_args_is_help=True)
 browser_app = typer.Typer(help="Playwright browser setup and diagnostics.", no_args_is_help=True)
+rights_app = typer.Typer(
+    help="Approved building rights from official municipal rights sheets.", no_args_is_help=True
+)
 app.add_typer(db_app, name="db")
 app.add_typer(browser_app, name="browser")
+app.add_typer(rights_app, name="rights")
 
 log = get_logger(__name__)
 
@@ -65,6 +73,25 @@ def _parcel_lookup(
     if city.slug == "tel-aviv":
         return TelAvivGis(client, cache=GisCacheRepository(session_factory))
     return None
+
+
+def _rights_providers(
+    city: City,
+    client: httpx.AsyncClient,
+    session_factory: sessionmaker[Session],
+    settings: Settings,
+) -> tuple[RightsProvider, ParcelContextProvider]:
+    if city.slug != "tel-aviv":
+        typer.echo(f"Building rights are not available for {city.slug} yet.", err=True)
+        raise typer.Exit(code=1)
+    sheet = TelAvivRightsSheet(
+        client,
+        timeout_seconds=settings.rights_timeout_seconds,
+        concurrency=settings.rights_concurrency,
+        min_delay_seconds=settings.rights_min_delay_seconds,
+        max_delay_seconds=settings.rights_max_delay_seconds,
+    )
+    return sheet, TelAvivParcelContext(client, cache=GisCacheRepository(session_factory))
 
 
 def _resolve_city(slug: str) -> City:
@@ -273,5 +300,169 @@ def export(
             include_inactive=include_inactive,
             building_rights_only=building_rights_only,
         )
-        export_listings(rows, path, export_format)
+        parcels = ParcelRepository(session).by_keys(
+            target_city.name_he,
+            [(r.gush, r.helka) for r in rows if r.gush is not None and r.helka is not None],
+        )
+        export_listings(rows, path, export_format, parcels)
     typer.echo(f"Exported {len(rows)} listings to {path}")
+
+
+MaxAgeOption = Annotated[
+    int | None,
+    typer.Option(help="Refetch sheets older than this many days (default from settings: 90)."),
+]
+
+
+@rights_app.command("fetch")
+def rights_fetch(
+    city: CityOption = "tel-aviv",
+    limit: Annotated[int | None, typer.Option(help="Stop after this many parcels.")] = None,
+    refresh: Annotated[bool, typer.Option(help="Refetch even fresh sheets.")] = False,
+    max_age_days: MaxAgeOption = None,
+) -> None:
+    """Fetch official rights sheets for the parcels of stored listings."""
+    settings = get_settings()
+    target_city = _resolve_city(city)
+
+    async def run() -> None:
+        session_factory = _prepare_database(settings)
+        async with make_client(settings) as client:
+            provider, context = _rights_providers(target_city, client, session_factory, settings)
+            stats = await enrich_rights(
+                provider,
+                context_provider=context,
+                session_factory=session_factory,
+                city=target_city,
+                rights_dir=settings.rights_dir,
+                max_age=timedelta(days=max_age_days or settings.rights_max_age_days),
+                refresh=refresh,
+                limit=limit,
+            )
+        typer.echo(
+            f"Rights sheets: {stats.parcels} parcels, {stats.reports} reports, "
+            f"{stats.no_sheet} without a sheet, {stats.parse_failures} parse failures, "
+            f"{stats.failed} failed"
+        )
+
+    asyncio.run(run())
+
+
+def _format_number(value: float | None, unit: str = "") -> str:
+    if value is None:
+        return "-"
+    text = f"{value:,.0f}" if value == int(value) else f"{value:,.1f}"
+    return f"{text}{unit}"
+
+
+def _echo_parcel(parcel: ParcelRow, sheet_url: str) -> None:
+    address = " ".join(part for part in (parcel.street, parcel.house_number) if part)
+    typer.echo(f"Gush {parcel.gush} Helka {parcel.helka}  {address}")
+    typer.echo(f"Official sheet: {sheet_url}")
+    if parcel.rights_error:
+        typer.echo(f"Note: {parcel.rights_error}")
+    typer.echo(
+        f"Lot {_format_number(parcel.rights_area_sqm or parcel.lot_area_sqm, ' m²')}, "
+        f"land use: {', '.join(parcel.land_uses) or '-'}, "
+        f"road width {_format_number(parcel.road_width_m, ' m')}, "
+        f"front line {_format_number(parcel.front_line_m, ' m')}"
+    )
+    if parcel.existing_buildings is not None:
+        typer.echo(
+            f"Existing: {parcel.existing_buildings} building(s), "
+            f"{parcel.existing_max_floors or '-'} floors, built {parcel.existing_year_built or '-'}"
+            f", ~{_format_number(parcel.existing_built_sqm, ' m²')} built"
+        )
+    context = [
+        f"preservation: {parcel.preservation_name or 'yes'}" if parcel.preservation else None,
+        f"White City: {parcel.white_city_zone}" if parcel.white_city_zone else None,
+        f"TAMA 38 zone: {parcel.tama38_zone}" if parcel.tama38_zone else None,
+    ]
+    if shown := [item for item in context if item]:
+        typer.echo("; ".join(shown))
+    for report in parcel.reports:
+        typer.echo("")
+        estimate = (
+            f" (estimate, {report.estimate_confidence} confidence)"
+            if report.area_is_estimate
+            else ""
+        )
+        typer.echo(
+            f"[{report.option_code}] {report.option_label}: {report.rights_model or 'unparsed'}"
+            f" ({report.rights_plan or '-'}), floors {report.max_floors or '-'}, "
+            f"units {report.max_units or '-'}, "
+            f"area {_format_number(report.total_area_sqm, ' m²')}{estimate}"
+        )
+        if report.parse_error:
+            typer.echo(f"  parse error: {report.parse_error}")
+        if report.flags:
+            typer.echo(f"  flags: {', '.join(report.flags)}")
+        for assumption in report.assumptions:
+            typer.echo(f"  - {assumption}")
+        for item in report.items:
+            where = " / ".join(part for part in (item.structure, item.floor, item.location) if part)
+            typer.echo(
+                f"    {item.name}: {item.value_text or '-'} {item.unit or ''}"
+                f"{f' [{where}]' if where else ''} ({item.plan or '-'})"
+            )
+    pending = [plan for plan in parcel.plans if plan.status == "in_planning"]
+    if pending:
+        typer.echo("")
+        typer.echo("Plans in preparation:")
+        for plan in pending:
+            notices = ", ".join(
+                f"{label}: {day:%d/%m/%Y}"
+                for label, day in (("77", plan.section_77_on), ("78", plan.section_78_on))
+                if day
+            )
+            typer.echo(f"  {plan.number} {plan.name or ''}{f' ({notices})' if notices else ''}")
+
+
+@rights_app.command("show")
+def rights_show(
+    gush: int,
+    helka: int,
+    city: CityOption = "tel-aviv",
+    refresh: Annotated[bool, typer.Option(help="Refetch even a fresh sheet.")] = False,
+    max_age_days: MaxAgeOption = None,
+) -> None:
+    """Show the approved rights of one parcel, fetching its sheet when missing or stale."""
+    settings = get_settings()
+    target_city = _resolve_city(city)
+    max_age = timedelta(days=max_age_days or settings.rights_max_age_days)
+    session_factory = _prepare_database(settings)
+
+    async def run() -> str:
+        async with make_client(settings) as client:
+            provider, context = _rights_providers(target_city, client, session_factory, settings)
+            with session_factory() as session:
+                parcel = ParcelRepository(session).get(target_city.name_he, gush, helka)
+                fetched_at = parcel.rights_fetched_at if parcel else None
+            if refresh or fetched_at is None or fetched_at < utcnow() - max_age:
+                await enrich_rights(
+                    provider,
+                    context_provider=context,
+                    session_factory=session_factory,
+                    city=target_city,
+                    rights_dir=settings.rights_dir,
+                    parcels=[(gush, helka)],
+                )
+            return provider.sheet_url(gush, helka)
+
+    sheet_url = asyncio.run(run())
+    with session_factory() as session:
+        parcel = ParcelRepository(session).get(target_city.name_he, gush, helka)
+        if parcel is None or parcel.rights_fetched_at is None:
+            typer.echo(f"Could not fetch the rights sheet of {gush}/{helka}.", err=True)
+            raise typer.Exit(code=1)
+        _echo_parcel(parcel, sheet_url)
+
+
+@rights_app.command("reparse")
+def rights_reparse(city: CityOption = "tel-aviv") -> None:
+    """Re-parse stored rights PDFs without downloading them again."""
+    settings = get_settings()
+    target_city = _resolve_city(city)
+    session_factory = _prepare_database(settings)
+    count = asyncio.run(reparse_rights(session_factory, city=target_city))
+    typer.echo(f"Re-parsed {count} rights reports.")

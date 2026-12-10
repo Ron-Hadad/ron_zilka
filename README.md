@@ -4,8 +4,9 @@ Collects for-sale house and apartment listings (Tel Aviv first) from Bidspirit, 
 Madlan into one local SQLite database, and exports them to Excel or CSV.
 
 The long-term goal is to find real estate opportunities by comparing **approved** against
-**utilized** building rights. This phase gathers the listings and flags the ones that
-mention building rights.
+**utilized** building rights. The tool gathers the listings, flags the ones that mention
+building rights, and (for Tel Aviv) attaches each parcel's approved rights from the
+municipality's official rights sheet, next to what is already built there.
 
 ## What is collected
 
@@ -30,6 +31,48 @@ house, dual-family, cottage, duplex and other. Detection runs on the listing tex
 - **Block/Parcel** comes first from the listing itself (fields, or text such as
   `גוש 6904 חלקה 12`). When it is missing, it is looked up by address in Tel Aviv's free
   municipal map service.
+
+## Approved building rights (Tel Aviv)
+
+For every Gush/Helka of a stored listing, `ron-zilka rights fetch` downloads the
+municipality's rights sheet ("דף מידע זכויות בנייה", the same PDF the engineering
+administration publishes per parcel) and stores it under `data/rights/<gush>-<helka>/`.
+A parcel can have several sheet options (for example "new building" and "existing
+building"); all of them are kept.
+
+Each sheet is parsed by rules only (no language model) into:
+
+- **Lot details**: address, street code, lot number, lot area, road width, front line, land
+  uses.
+- **Plans**: every plan in force or in preparation, with its scope (local, citywide,
+  national), dates, and section 77/78 notices.
+- **Rights items**: one row per line of the "פירוט זכויות" table (floors, areas, setbacks,
+  units, …), keeping the original text, the number, the unit, the plan and its notes.
+- **Alerts and policies**: flood plain, metro zone, height limits, policy documents.
+- The full text of every section, so nothing in the PDF is lost.
+
+From those, a summary per sheet gives the rights model (`percent`, `volumetric`, `mixed`
+or `unknown`), maximum floors, units and total above-ground area. Values the sheet does
+not state are left empty.
+
+**Volumetric plans are estimated.** Plan 3729א (the Tel Aviv "רובעים" plan) defines area as
+the volume between the building lines, not as a percentage. For those sheets the area and
+units are computed from the parcel polygon, the street centrelines, the setbacks on the
+sheet and the plan's rules (ground floor, typical floors, roof floor, coverage cap,
+density factor). Such values are marked `approved_area_is_estimate`, carry a confidence
+(`high`, `medium`, `low`) and list their assumptions. Confidence drops when a setback is
+missing, the lot is on a corner, the geometry is irregular, or the polygon area differs from
+the registered area by more than 5%. Other volumetric plans get the flag
+`volumetric_rules_missing` instead of a guess. Always check the official sheet before
+relying on a number.
+
+The existing building comes from the municipal GIS: building count, floors, year built,
+footprint and an estimated built area (footprint × floors), the latest building permit,
+preservation, the White City zone and the TAMA 38 zone. `unused_rights_sqm_estimate` in
+the export is approved area minus estimated built area.
+
+Flags worth checking: `freeze_77_78` (a plan in preparation has a section 77/78 notice, so
+permits may be restricted), `flood_plain`, `metro_zone` and `preservation`.
 
 ## Requirements
 
@@ -65,6 +108,11 @@ ron-zilka collect --resume                  # continue the last unfinished run
 
 ron-zilka enrich                            # look up Gush/Helka for stored listings still missing it
 
+ron-zilka rights fetch                      # rights sheets for all stored parcels (skips fresh ones)
+ron-zilka rights fetch --limit 20 --refresh
+ron-zilka rights show 6212 543              # one parcel; fetches its sheet when missing or stale
+ron-zilka rights reparse                    # re-parse stored PDFs after a parser update
+
 ron-zilka export                            # Excel file in data/exports/
 ron-zilka export -f csv -o listings.csv
 ron-zilka export --source yad2 --source madlan --building-rights-only
@@ -83,6 +131,17 @@ The `collect` options:
 
 Listings that a completed run no longer sees are marked inactive. They are kept in the
 database and left out of exports unless you pass `--include-inactive`.
+
+Rights sheets older than 90 days are fetched again (`--max-age-days` changes that). A
+parcel whose sheet could not be downloaded is retried on the next run. Requests go out
+two at a time with a 1–3 second pause.
+
+Exports include the rights columns (`rights_model`, `approved_max_floors`,
+`approved_max_units`, `approved_area_sqm`, `approved_area_is_estimate`,
+`estimate_confidence`, `freeze_77_78`, `pending_plans`, `existing_floors`,
+`existing_built_sqm`, `unused_rights_sqm_estimate`, `rights_sheet_url`, …). They describe
+the sheet option with the largest approved area. The Excel file adds a `rights_items` sheet
+with every rights item of every option.
 
 The Excel export is right-to-left, with clickable links, frozen headers and filters. Cells
 that start with `=`, `+`, `-` or `@` are prefixed with `'`, so listing text can never run
@@ -103,6 +162,10 @@ file:
 | `RON_ZILKA_BROWSER_CHANNEL` | unset | Optional Playwright channel (e.g. `chrome`, `msedge`) |
 | `RON_ZILKA_AUTO_INSTALL_BROWSER` | `false` | `true` installs Playwright Chromium automatically if missing |
 | `RON_ZILKA_CAPTCHA_WAIT_SECONDS` | `180` | How long a headed run waits for you to solve a challenge |
+| `RON_ZILKA_RIGHTS_MAX_AGE_DAYS` | `90` | When a stored rights sheet is fetched again |
+| `RON_ZILKA_RIGHTS_CONCURRENCY` | `2` | Parallel requests to the rights sheet service |
+| `RON_ZILKA_RIGHTS_MIN_DELAY_SECONDS` / `RON_ZILKA_RIGHTS_MAX_DELAY_SECONDS` | `1` / `3` | Random pause before each rights sheet request |
+| `RON_ZILKA_RIGHTS_TIMEOUT_SECONDS` | `60` | Timeout for one rights sheet request (PDFs are generated on demand) |
 
 ## Sources
 
@@ -125,7 +188,13 @@ file:
 - **Tel Aviv GIS** (Block/Parcel lookup): the municipality's free ArcGIS service
   (`gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer`). Layer 527 maps a street
   address to Gush/Helka; layer 524 is the fallback, a point-in-parcel query by
-  coordinates. Answers are cached in the database.
+  coordinates. Answers are cached in the database. The same service supplies the parcel
+  polygon (524), street centrelines (507), buildings (513), building permits (772),
+  preservation (682), White City (671) and TAMA 38 zones (801) for the rights flow.
+- **Tel Aviv rights sheets**: `gisn.tel-aviv.gov.il/medamukdam/fr_asp/fr_meda_main.asp`
+  lists the sheet options of a parcel, and `fr_meda_single.asp` returns each sheet as a
+  PDF. The plans listed on a sheet carry their national plan numbers, so they can be looked
+  up on the Planning Administration's site (מבא"ת).
 
 Facebook Marketplace is planned for a later phase.
 
@@ -163,6 +232,15 @@ src/ron_zilka/
 ├── db/                 # SQLAlchemy schema, repositories, Alembic migrations
 ├── parsing/            # prices, areas, floors, phones, Gush/Helka, building rights, types
 ├── sources/            # bidspirit.py, yad2.py, madlan.py, browser.py (Playwright session)
-└── enrich/tlv_gis.py   # Tel Aviv GIS Block/Parcel lookup
-tests/                  # unit tests and fixtures
+├── enrich/
+│   ├── tlv_gis.py            # Tel Aviv GIS Block/Parcel lookup
+│   └── tlv_parcel_context.py # parcel polygon, streets, existing building, permits, zones
+└── rights/
+    ├── tlv_sheet.py          # rights sheet options page and PDF download
+    ├── pdf_layout.py         # PDF -> cells and lines in logical (right-to-left) order
+    ├── sheet_parser.py       # cells -> ParsedSheet (lot, plans, alerts, rights items)
+    ├── summary.py            # ParsedSheet -> RightsSummary (floors, units, area, flags)
+    ├── volumetric.py         # area estimate for volumetric plans
+    └── volumetric_rules.py   # per-plan rules (3729א)
+tests/                  # unit tests and fixtures (tests/fixtures/tlv_rights: sample sheets)
 ```

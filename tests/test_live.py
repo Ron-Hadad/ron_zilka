@@ -4,7 +4,10 @@ import pytest
 
 from ron_zilka.cities import TEL_AVIV
 from ron_zilka.config import Settings
+from ron_zilka.enrich.tlv_parcel_context import TelAvivParcelContext
 from ron_zilka.http_client import make_client
+from ron_zilka.rights.sheet_parser import parse_sheet
+from ron_zilka.rights.tlv_sheet import TelAvivRightsSheet
 from ron_zilka.sources.base import FetchOptions
 from ron_zilka.sources.bidspirit import BidspiritSource
 from ron_zilka.sources.browser import open_browser
@@ -31,3 +34,16 @@ async def test_madlan_search_page(tmp_path_factory: pytest.TempPathFactory) -> N
     assert listings
     assert all(listing.url.startswith("https://www.madlan.co.il/listings/") for listing in listings)
     assert any(listing.price_ils for listing in listings)
+
+
+async def test_tel_aviv_rights_sheet() -> None:
+    async with make_client(Settings()) as client:
+        provider = TelAvivRightsSheet(client)
+        index = await provider.options(6212, 543)
+        assert index is not None and index.options
+        pdf = await provider.report(index, index.options[0])
+        context = await TelAvivParcelContext(client, cache=None).fetch(6212, 543)
+    sheet = parse_sheet(pdf)
+    assert sheet.lot_area_sqm and sheet.street
+    assert sheet.items and sheet.plans
+    assert context is not None and context.polygon_wkt

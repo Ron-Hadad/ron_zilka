@@ -1,6 +1,6 @@
 """SQLAlchemy 2.0 table definitions."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, ClassVar
 
 from sqlalchemy import (
@@ -51,7 +51,9 @@ class Base(DeclarativeBase):
     type_annotation_map: ClassVar[dict[Any, Any]] = {
         datetime: UTCDateTime,
         dict[str, Any]: JSON,
+        dict[str, str]: JSON,
         list[str]: JSON,
+        list[dict[str, Any]]: JSON,
     }
 
 
@@ -167,3 +169,150 @@ class GisCacheRow(Base):
     key: Mapped[str] = mapped_column(String(512), primary_key=True)
     payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
     fetched_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ParcelRow(Base):
+    """A cadastral parcel with its official rights sheet details and municipal GIS context."""
+
+    __tablename__ = "parcels"
+    __table_args__ = (UniqueConstraint("city", "gush", "helka"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    city: Mapped[str] = mapped_column(String(128))
+    gush: Mapped[int]
+    helka: Mapped[int]
+    migrash: Mapped[int | None]
+    gush_status: Mapped[str | None] = mapped_column(String(32))
+
+    street: Mapped[str | None] = mapped_column(String(256))
+    street_code: Mapped[int | None]
+    house_number: Mapped[str | None] = mapped_column(String(32))
+    road_width_m: Mapped[float | None]
+    front_line_m: Mapped[float | None]
+    lot_area_sqm: Mapped[float | None]
+    rights_area_sqm: Mapped[float | None]
+    land_uses: Mapped[list[str]] = mapped_column(default=list)
+    lot_notes: Mapped[list[str]] = mapped_column(default=list)
+    alerts: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    policies: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    rights_fetched_at: Mapped[datetime | None]
+    rights_error: Mapped[str | None] = mapped_column(Text)
+
+    polygon_wkt: Mapped[str | None] = mapped_column(Text)
+    streets_wkt: Mapped[str | None] = mapped_column(Text)
+    registered_area_sqm: Mapped[float | None]
+    existing_buildings: Mapped[int | None]
+    existing_max_floors: Mapped[int | None]
+    existing_year_built: Mapped[int | None]
+    existing_footprint_sqm: Mapped[float | None]
+    existing_built_sqm: Mapped[float | None]
+    permits_count: Mapped[int | None]
+    last_permit_on: Mapped[date | None]
+    last_permit_number: Mapped[str | None] = mapped_column(String(64))
+    last_permit_units: Mapped[int | None]
+    has_tama38_permit: Mapped[bool | None]
+    preservation: Mapped[bool | None]
+    preservation_name: Mapped[str | None] = mapped_column(String(256))
+    white_city_zone: Mapped[str | None] = mapped_column(String(128))
+    tama38_zone: Mapped[str | None] = mapped_column(String(256))
+    context_fetched_at: Mapped[datetime | None]
+
+    reports: Mapped[list["RightsReportRow"]] = relationship(
+        back_populates="parcel",
+        cascade="all, delete-orphan",
+        order_by="RightsReportRow.option_code",
+    )
+    plans: Mapped[list["ParcelPlanRow"]] = relationship(
+        back_populates="parcel",
+        cascade="all, delete-orphan",
+        order_by="ParcelPlanRow.id",
+    )
+
+
+class RightsReportRow(Base):
+    """One rights sheet PDF (one report option) of a parcel, with its parsed summary."""
+
+    __tablename__ = "rights_reports"
+    __table_args__ = (UniqueConstraint("parcel_id", "option_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parcel_id: Mapped[int] = mapped_column(ForeignKey("parcels.id", ondelete="CASCADE"))
+    option_code: Mapped[str] = mapped_column(String(16))
+    option_label: Mapped[str] = mapped_column(String(256))
+    produced_on: Mapped[date | None]
+    pdf_path: Mapped[str] = mapped_column(String(512))
+    pdf_sha256: Mapped[str] = mapped_column(String(64))
+    fetched_at: Mapped[datetime] = mapped_column(default=utcnow)
+    parser_version: Mapped[int | None]
+    parsed_at: Mapped[datetime | None]
+    parse_error: Mapped[str | None] = mapped_column(Text)
+
+    rights_model: Mapped[str | None] = mapped_column(String(16))
+    rights_plan: Mapped[str | None] = mapped_column(String(64))
+    max_floors: Mapped[int | None]
+    max_units: Mapped[int | None]
+    total_area_pct: Mapped[float | None]
+    total_area_sqm: Mapped[float | None]
+    area_is_estimate: Mapped[bool] = mapped_column(default=False)
+    estimate_method: Mapped[str | None] = mapped_column(String(32))
+    estimate_confidence: Mapped[str | None] = mapped_column(String(16))
+    density_factor_sqm: Mapped[float | None]
+    side_line_m: Mapped[float | None]
+    rear_line_m: Mapped[float | None]
+    assumptions: Mapped[list[str]] = mapped_column(default=list)
+    flags: Mapped[list[str]] = mapped_column(default=list)
+    governing_plans: Mapped[list[str]] = mapped_column(default=list)
+    sections: Mapped[dict[str, str]] = mapped_column(default=dict)
+
+    parcel: Mapped[ParcelRow] = relationship(back_populates="reports")
+    items: Mapped[list["RightsItemRow"]] = relationship(
+        back_populates="report",
+        cascade="all, delete-orphan",
+        order_by="RightsItemRow.position",
+    )
+
+
+class RightsItemRow(Base):
+    """One row of a rights sheet's "פירוט זכויות" table."""
+
+    __tablename__ = "rights_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(
+        ForeignKey("rights_reports.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int]
+    name: Mapped[str] = mapped_column(String(256))
+    structure: Mapped[str | None] = mapped_column(String(128))
+    floor: Mapped[str | None] = mapped_column(String(128))
+    location: Mapped[str | None] = mapped_column(String(128))
+    value_text: Mapped[str | None] = mapped_column(String(128))
+    value: Mapped[float | None]
+    unit: Mapped[str | None] = mapped_column(String(128))
+    qualifier: Mapped[str | None] = mapped_column(String(64))
+    use: Mapped[str | None] = mapped_column(String(128))
+    plan: Mapped[str | None] = mapped_column(String(64))
+    note: Mapped[str | None] = mapped_column(Text)
+
+    report: Mapped[RightsReportRow] = relationship(back_populates="items")
+
+
+class ParcelPlanRow(Base):
+    """A statutory plan listed on a parcel's rights sheet, in force or in preparation."""
+
+    __tablename__ = "parcel_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parcel_id: Mapped[int] = mapped_column(ForeignKey("parcels.id", ondelete="CASCADE"), index=True)
+    number: Mapped[str] = mapped_column(String(64))
+    scope: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str | None] = mapped_column(Text)
+    mavat_number: Mapped[str | None] = mapped_column(String(32))
+    deposited_on: Mapped[date | None]
+    approved_on: Mapped[date | None]
+    section_77_on: Mapped[date | None]
+    section_78_on: Mapped[date | None]
+    publication: Mapped[str | None] = mapped_column(String(64))
+
+    parcel: Mapped[ParcelRow] = relationship(back_populates="plans")

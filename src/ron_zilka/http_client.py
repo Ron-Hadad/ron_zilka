@@ -47,8 +47,10 @@ async def get_with_retry(
     params: Mapping[str, str | int | float] | None = None,
     headers: Mapping[str, str] | None = None,
     attempts: int = 4,
+    timeout: float | None = None,
 ) -> httpx.Response:
     """GET with exponential backoff on network errors and 429/5xx responses."""
+    request_timeout = httpx.USE_CLIENT_DEFAULT if timeout is None else httpx.Timeout(timeout)
     retrying = AsyncRetrying(
         stop=stop_after_attempt(attempts),
         wait=wait_exponential_jitter(initial=1, max=30),
@@ -57,7 +59,9 @@ async def get_with_retry(
     )
     async for attempt in retrying:
         with attempt:
-            response = await client.get(url, params=params, headers=headers)
+            response = await client.get(
+                url, params=params, headers=headers, timeout=request_timeout
+            )
             if response.status_code in RETRYABLE_STATUS_CODES:
                 raise RetryableStatusError(response)
             return response

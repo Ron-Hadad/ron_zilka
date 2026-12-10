@@ -39,6 +39,20 @@ class GisError(Exception):
     pass
 
 
+async def query_layer(
+    client: httpx.AsyncClient, base_url: str, layer: int, params: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Raw features (attributes and, when requested, geometry) of an ArcGIS layer query."""
+    response = await get_with_retry(
+        client, f"{base_url}/{layer}/query", params={**params, "f": "json"}
+    )
+    response.raise_for_status()
+    data = response.json()
+    if "error" in data:
+        raise GisError(str(data["error"]))
+    return list(data.get("features", []))
+
+
 def street_tokens(street: str) -> list[str]:
     """Words of a street name without type words, e.g. "שדרות רוטשילד" -> ["רוטשילד"]."""
     words = _TOKEN.findall(normalize_text(street))
@@ -84,14 +98,8 @@ class TelAvivGis:
     async def _query(self, layer: int, cache_key: str, params: dict[str, str]) -> list[Any]:
         if self._cache and (cached := self._cache.get(cache_key)) is not None:
             return list(cached.get("features", []))
-        response = await get_with_retry(
-            self._client, f"{self._base_url}/{layer}/query", params={**params, "f": "json"}
-        )
-        response.raise_for_status()
-        data = response.json()
-        if "error" in data:
-            raise GisError(str(data["error"]))
-        features = [feature.get("attributes", {}) for feature in data.get("features", [])]
+        raw = await query_layer(self._client, self._base_url, layer, params)
+        features = [feature.get("attributes", {}) for feature in raw]
         if self._cache:
             self._cache.put(cache_key, {"features": features})
         return features
