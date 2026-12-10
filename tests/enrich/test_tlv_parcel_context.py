@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from typing import Any
 
 import httpx
@@ -14,6 +15,7 @@ from ron_zilka.enrich.tlv_parcel_context import (
     parcel_shape,
     street_lines,
 )
+from ron_zilka.rights.models import NewBuildingStatus
 
 from support import FIXTURES
 
@@ -69,6 +71,21 @@ async def test_context_from_recorded_responses() -> None:
     shape = parcel_shape(context.polygon_wkt)
     assert shape is not None and shape.area == pytest.approx(589.1, abs=0.5)
     assert street_lines(context.streets_wkt)
+
+
+@pytest.mark.anyio
+async def test_new_building_request_from_recorded_responses() -> None:
+    async with httpx.AsyncClient() as client:
+        context = await TelAvivParcelContext(client, cache=DictCache(recorded(6213, 460))).fetch(
+            6213, 460
+        )
+    assert context is not None
+    assert context.building_file == "04780040"
+    assert context.new_building_status is NewBuildingStatus.REQUESTED
+    assert context.new_building_on == date(2023, 6, 21)
+    assert (context.new_building_units, context.new_building_floors) == (29, 10)
+    assert (context.demolished_floors, context.demolished_sqm) == (4, 1239.92)
+    assert context.permits_count == 0
 
 
 @pytest.mark.anyio

@@ -16,7 +16,7 @@ from ron_zilka.rights.sheet_parser import PARSER_VERSION, parse_sheet
 from support import FIXTURES
 
 RIGHTS_FIXTURES = FIXTURES / "tlv_rights"
-SHEETS = ("6212_543_opt1", "6212_543_opt2", "6628_279_opt1", "6213_460_opt1")
+SHEETS = ("6212_543_opt1", "6212_543_opt2", "6628_279_opt1", "6213_460_opt1", "6213_819_opt1")
 
 
 @pytest.fixture(scope="module")
@@ -47,6 +47,11 @@ def test_header_and_lot(sheets: dict[str, ParsedSheet]) -> None:
     other = sheets["6213_460_opt1"]
     assert (other.street, other.street_code, other.road_width_m) == ("פנקס דוד צבי", 478, 28.0)
     assert sheets["6628_279_opt1"].lot_notes == ["קו בניין לכיוון דרום 4 מטרים בהתאם לתכנית 285."]
+
+
+def test_plot_table_under_the_lot_row_is_not_the_lot(sheets: dict[str, ParsedSheet]) -> None:
+    sheet = sheets["6213_819_opt1"]
+    assert (sheet.lot_area_sqm, sheet.rights_area_sqm) == (900.0, 900.0)
 
 
 def test_alert_note_attaches_to_its_alert(sheets: dict[str, ParsedSheet]) -> None:

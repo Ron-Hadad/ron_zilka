@@ -215,6 +215,14 @@ class ParcelRow(Base):
     preservation_name: Mapped[str | None] = mapped_column(String(256))
     white_city_zone: Mapped[str | None] = mapped_column(String(128))
     tama38_zone: Mapped[str | None] = mapped_column(String(256))
+    building_file: Mapped[str | None] = mapped_column(String(16))
+    new_building_status: Mapped[str | None] = mapped_column(String(16))
+    new_building_on: Mapped[date | None]
+    new_building_permit: Mapped[str | None] = mapped_column(String(64))
+    new_building_units: Mapped[int | None]
+    new_building_floors: Mapped[int | None]
+    demolished_floors: Mapped[int | None]
+    demolished_sqm: Mapped[float | None]
     context_fetched_at: Mapped[datetime | None]
 
     reports: Mapped[list["RightsReportRow"]] = relationship(
@@ -226,6 +234,9 @@ class ParcelRow(Base):
         back_populates="parcel",
         cascade="all, delete-orphan",
         order_by="ParcelPlanRow.id",
+    )
+    utilized_entry: Mapped["UtilizedEntryRow | None"] = relationship(
+        back_populates="parcel", cascade="all, delete-orphan"
     )
 
 
@@ -316,3 +327,24 @@ class ParcelPlanRow(Base):
     publication: Mapped[str | None] = mapped_column(String(64))
 
     parcel: Mapped[ParcelRow] = relationship(back_populates="plans")
+
+
+class UtilizedEntryRow(Base):
+    """Utilized rights of a parcel entered by a person, e.g. from its building file."""
+
+    __tablename__ = "utilized_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parcel_id: Mapped[int] = mapped_column(
+        ForeignKey("parcels.id", ondelete="CASCADE"), unique=True
+    )
+    main_sqm: Mapped[float | None]
+    service_sqm: Mapped[float | None]
+    total_sqm: Mapped[float | None]
+    floors: Mapped[int | None]
+    units: Mapped[int | None]
+    note: Mapped[str | None] = mapped_column(Text)
+    document_url: Mapped[str | None] = mapped_column(Text)
+    entered_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+    parcel: Mapped[ParcelRow] = relationship(back_populates="utilized_entry")

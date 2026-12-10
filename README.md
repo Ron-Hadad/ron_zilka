@@ -68,11 +68,70 @@ relying on a number.
 
 The existing building comes from the municipal GIS: building count, floors, year built,
 footprint and an estimated built area (footprint × floors), the latest building permit,
-preservation, the White City zone and the TAMA 38 zone. `unused_rights_sqm_estimate` in
-the export is approved area minus estimated built area.
+preservation, the White City zone and the TAMA 38 zone.
 
 Flags worth checking: `freeze_77_78` (a plan in preparation has a section 77/78 notice, so
 permits may be restricted), `flood_plain`, `metro_zone` and `preservation`.
+
+## Utilized building rights (Tel Aviv)
+
+What is built on a parcel today: total area (main and service), floors, units and units per
+dunam (זכויות מנוצלות). `rights fetch` collects it for the same parcels as the rights
+sheets. Every figure carries its source, and a source is used only when the ones above it
+have nothing:
+
+| Figure | Sources, in order |
+| --- | --- |
+| Main and service area | your entry only |
+| Total area | your entry; the demolition area of a pending new-building request; the GIS estimate (footprint × floors) |
+| Floors | your entry; the GIS; a completed permit's residential floors; a pending request's demolished floors |
+| Units | your entry; a completed new-building permit |
+
+The permits layer holds permits since late 2020 and requests since 2012. A request for a
+new building states what it demolishes ("שטח הריסה", "מספר קומות להריסה") and what it
+builds (residential floors, units). That gives three cases:
+
+- **Requested or permitted, not yet built**: the figures describe the building that still
+  stands, taken from the demolition data. When the demolition area and the GIS estimate
+  differ by more than double, a note says so. The request may cover several parcels or
+  only part of the building.
+- **Completed** (a completion certificate or occupancy form is recorded): units and
+  residential floors come from the permit. The GIS often still shows the old building. When
+  its year built is before the permit, or it has at least two floors fewer than the permit,
+  its area and floors are left out rather than reported as current.
+- **No new-building request**: GIS figures only, which give no units and no main/service
+  split.
+
+**Main and service area are never guessed.** Open data has no split, and permits before
+1992 do not separate them. The building file (תיק בניין) has the approved plans and
+permits, but its archive requires a captcha. So each parcel gets a link to its archive
+search page (`building_file_url`) and its 8-digit file number (street code, house number,
+entrance), and you enter what you read there:
+
+```bash
+ron-zilka utilized set 6213 460 --main-sqm 1050 --service-sqm 210 --units 8 \
+    --note "היתר 1965" --document-url "https://..."
+ron-zilka utilized set 6213 460 --floors 4     # adds to the earlier entry
+ron-zilka utilized clear 6213 460
+```
+
+For many parcels, use a CSV file. `utilized template` lists every parcel with its archive
+link, the figures collected so far (`auto_*`) and any earlier entry. Fill in `main_sqm`,
+`service_sqm`, `total_sqm`, `floors`, `units`, `note` or `document_url`, then import it.
+Rows without numbers are skipped. An imported row replaces that parcel's earlier entry.
+If any row is invalid, for example main plus service is more than the total or a floor count
+isn't a whole number, nothing is imported and every error is listed with its line number.
+
+```bash
+ron-zilka utilized template --missing-only    # data/exports/utilized-tel-aviv-<time>.csv
+ron-zilka utilized import data/exports/utilized-tel-aviv-<time>.csv
+```
+
+`unused_rights_sqm_estimate` in the export is the approved area minus the utilized total.
+`unused_units` is the approved units minus the utilized units. A negative value means more
+is built than the current sheet allows, for example a TAMA 38 addition. Arnona
+(property tax) areas are not used: they are per apartment, net, and not published per
+building.
 
 ## Requirements
 
@@ -113,6 +172,9 @@ ron-zilka rights fetch --limit 20 --refresh
 ron-zilka rights show 6212 543              # one parcel; fetches its sheet when missing or stale
 ron-zilka rights reparse                    # re-parse stored PDFs after a parser update
 
+ron-zilka utilized set 6213 460 --main-sqm 1050 --service-sqm 210   # from the building file
+ron-zilka utilized template --missing-only  # CSV to fill in; then `utilized import <file>`
+
 ron-zilka export                            # Excel file in data/exports/
 ron-zilka export -f csv -o listings.csv
 ron-zilka export --source yad2 --source madlan --building-rights-only
@@ -140,8 +202,16 @@ Exports include the rights columns (`rights_model`, `approved_max_floors`,
 `approved_max_units`, `approved_area_sqm`, `approved_area_is_estimate`,
 `estimate_confidence`, `freeze_77_78`, `pending_plans`, `existing_floors`,
 `existing_built_sqm`, `unused_rights_sqm_estimate`, `rights_sheet_url`, …). They describe
-the sheet option with the largest approved area. The Excel file adds a `rights_items` sheet
-with every rights item of every option.
+the sheet option with the largest approved area. The utilized columns follow
+(`utilized_main_sqm`, `utilized_service_sqm`, `utilized_total_sqm`, `utilized_floors`,
+`utilized_units`, `utilized_units_per_dunam`, each with its `_source`, `utilized_notes`,
+`unused_units`, `new_building_status`, `building_file`, `building_file_url`). The Excel file
+adds a `rights_items` sheet with every rights item of every option.
+
+After upgrading to this version, run `ron-zilka db upgrade`, then `ron-zilka rights reparse`
+to correct lot areas (a plot table under the lot row was read as the lot), then
+`ron-zilka rights fetch --refresh` once, so every parcel gets its permit details and
+building file.
 
 The Excel export is right-to-left, with clickable links, frozen headers and filters. Cells
 that start with `=`, `+`, `-` or `@` are prefixed with `'`, so listing text can never run
@@ -191,6 +261,9 @@ file:
   coordinates. Answers are cached in the database. The same service supplies the parcel
   polygon (524), street centrelines (507), buildings (513), building permits (772),
   preservation (682), White City (671) and TAMA 38 zones (801) for the rights flow.
+- **Tel Aviv building file archive** (`handasa.tel-aviv.gov.il`): scanned permits and
+  plans per building. Its search needs a captcha and its documents a session, so only the
+  link is stored; the figures are entered by hand.
 - **Tel Aviv rights sheets**: `gisn.tel-aviv.gov.il/medamukdam/fr_asp/fr_meda_main.asp`
   lists the sheet options of a parcel, and `fr_meda_single.asp` returns each sheet as a
   PDF. The plans listed on a sheet carry their national plan numbers, so they can be looked
@@ -228,18 +301,21 @@ src/ron_zilka/
 ├── models.py           # Listing, PropertyType, Source
 ├── pipeline.py         # fetch -> parse -> detect -> enrich -> store
 ├── export.py           # CSV and Excel
+├── utilized_io.py      # CSV template and import for utilized rights entries
 ├── cities.py           # supported cities and their per-source ids
 ├── db/                 # SQLAlchemy schema, repositories, Alembic migrations
 ├── parsing/            # prices, areas, floors, phones, Gush/Helka, building rights, types
 ├── sources/            # bidspirit.py, yad2.py, madlan.py, browser.py (Playwright session)
 ├── enrich/
 │   ├── tlv_gis.py            # Tel Aviv GIS Block/Parcel lookup
-│   └── tlv_parcel_context.py # parcel polygon, streets, existing building, permits, zones
+│   ├── tlv_parcel_context.py # parcel polygon, streets, existing building, permits, zones
+│   └── tlv_permits.py        # new-building requests and permits, building file number
 └── rights/
     ├── tlv_sheet.py          # rights sheet options page and PDF download
     ├── pdf_layout.py         # PDF -> cells and lines in logical (right-to-left) order
     ├── sheet_parser.py       # cells -> ParsedSheet (lot, plans, alerts, rights items)
     ├── summary.py            # ParsedSheet -> RightsSummary (floors, units, area, flags)
+    ├── utilized.py           # utilized rights: your entry > permits > GIS, with sources
     ├── volumetric.py         # area estimate for volumetric plans
     └── volumetric_rules.py   # per-plan rules (3729א)
 tests/                  # unit tests and fixtures (tests/fixtures/tlv_rights: sample sheets)

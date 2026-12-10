@@ -3,7 +3,7 @@
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class PlanScope(StrEnum):
@@ -24,6 +24,14 @@ class RightsModel(StrEnum):
     VOLUMETRIC = "volumetric"
     MIXED = "mixed"
     UNKNOWN = "unknown"
+
+
+class NewBuildingStatus(StrEnum):
+    """How far a parcel's latest new-building request has gone."""
+
+    REQUESTED = "requested"
+    PERMITTED = "permitted"
+    COMPLETED = "completed"
 
 
 class _Record(BaseModel):
@@ -148,6 +156,72 @@ class ParcelContext(_Record):
     preservation_name: str | None = None
     white_city_zone: str | None = None
     tama38_zone: str | None = None
+    building_file: str | None = None
+    new_building_status: NewBuildingStatus | None = None
+    new_building_on: date | None = None
+    new_building_permit: str | None = None
+    new_building_units: int | None = None
+    new_building_floors: int | None = Field(
+        default=None, description="Residential floors only, as the request counts them."
+    )
+    demolished_floors: int | None = None
+    demolished_sqm: float | None = None
+
+
+class ManualUtilized(_Record):
+    """Utilized rights a person read from the building file or another document."""
+
+    main_sqm: float | None = Field(default=None, gt=0)
+    service_sqm: float | None = Field(default=None, ge=0)
+    total_sqm: float | None = Field(default=None, gt=0)
+    floors: int | None = Field(default=None, gt=0, le=200)
+    units: int | None = Field(default=None, ge=0)
+    note: str | None = None
+    document_url: str | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "ManualUtilized":
+        values = (self.main_sqm, self.service_sqm, self.total_sqm, self.floors, self.units)
+        if all(value is None for value in values):
+            raise ValueError("give at least one of main, service, total, floors or units")
+        parts = (self.main_sqm or 0) + (self.service_sqm or 0)
+        if self.total_sqm is not None and parts > self.total_sqm + 1:
+            raise ValueError(
+                f"main + service ({parts:g} m²) is more than the total ({self.total_sqm:g} m²)"
+            )
+        return self
+
+    @property
+    def area_sqm(self) -> float | None:
+        """The stated total, or main + service when both are given."""
+        if self.total_sqm is not None:
+            return self.total_sqm
+        if self.main_sqm is not None and self.service_sqm is not None:
+            return round(self.main_sqm + self.service_sqm, 1)
+        return None
+
+
+class UtilizedSource(StrEnum):
+    MANUAL = "manual"
+    PERMIT = "permit"
+    PERMIT_DEMOLITION = "permit_demolition"
+    GIS = "gis"
+    GIS_ESTIMATE = "gis_estimate"
+
+
+class UtilizedRights(_Record):
+    """What is built on a parcel today, each figure with the source it came from."""
+
+    main_sqm: float | None = None
+    service_sqm: float | None = None
+    total_sqm: float | None = None
+    area_source: UtilizedSource | None = None
+    floors: int | None = None
+    floors_source: UtilizedSource | None = None
+    units: int | None = None
+    units_source: UtilizedSource | None = None
+    units_per_dunam: float | None = None
+    notes: list[str] = Field(default_factory=list)
 
 
 class RightsSummary(_Record):

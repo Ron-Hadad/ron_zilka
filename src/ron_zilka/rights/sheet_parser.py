@@ -22,7 +22,7 @@ from ron_zilka.rights.models import (
 )
 from ron_zilka.rights.pdf_layout import Block, read_blocks
 
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 
 SECTION_MIN_WIDTH_PT = 400.0
 ROW_TOLERANCE_PT = 1.5
@@ -298,7 +298,9 @@ def _handle_table_row(state: _State, row: Row) -> None:
         return
     values = _assign(row, state.columns)
     if section == LOT:
-        state.lot_values = values
+        # Some lots add a plot table ("מס' מגרש בתוכנית") under the lot row, in the same columns.
+        if values.get("gush") and not state.lot_values:
+            state.lot_values = values
     elif section == ALERTS and values.get("name"):
         state.alerts.append(_ItemDraft(values))
     elif section == RIGHTS and values.get("right"):

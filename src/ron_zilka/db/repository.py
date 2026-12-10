@@ -19,10 +19,12 @@ from ron_zilka.db.schema import (
     PriceHistoryRow,
     RightsItemRow,
     RightsReportRow,
+    UtilizedEntryRow,
 )
 from ron_zilka.http_client import CachedResponse
 from ron_zilka.models import Listing, Source, utcnow
 from ron_zilka.rights.models import (
+    ManualUtilized,
     ParcelContext,
     ParsedSheet,
     RightsSummary,
@@ -235,6 +237,7 @@ ParcelKey = tuple[int, int]
 
 _SUMMARY_FIELDS = tuple(RightsSummary.model_fields)
 _CONTEXT_FIELDS = tuple(ParcelContext.model_fields)
+_MANUAL_FIELDS = tuple(ManualUtilized.model_fields)
 
 
 class ParcelRepository:
@@ -258,15 +261,8 @@ class ParcelRepository:
             self._session.flush()
         return parcel
 
-    def parcels_to_fetch(
-        self,
-        *,
-        city: str,
-        max_age: timedelta,
-        refresh: bool = False,
-        limit: int | None = None,
-    ) -> list[ParcelKey]:
-        """Parcels of active listings whose rights sheet is missing or older than `max_age`."""
+    def listed_keys(self, *, city: str) -> list[ParcelKey]:
+        """Distinct parcels of active listings, in Gush/Helka order."""
         listed = (
             select(ListingRow.gush, ListingRow.helka)
             .where(
@@ -278,11 +274,22 @@ class ParcelRepository:
             .distinct()
             .order_by(ListingRow.gush, ListingRow.helka)
         )
-        keys = [
+        return [
             (gush, helka)
             for gush, helka in self._session.execute(listed)
             if gush is not None and helka is not None
         ]
+
+    def parcels_to_fetch(
+        self,
+        *,
+        city: str,
+        max_age: timedelta,
+        refresh: bool = False,
+        limit: int | None = None,
+    ) -> list[ParcelKey]:
+        """Parcels of active listings whose rights sheet is missing or older than `max_age`."""
+        keys = self.listed_keys(city=city)
         if not refresh:
             cutoff = utcnow() - max_age
             fresh = {
@@ -404,6 +411,24 @@ class ParcelRepository:
         parcel.context_fetched_at = utcnow()
         self._session.flush()
 
+    def set_utilized(self, parcel: ParcelRow, manual: ManualUtilized) -> UtilizedEntryRow:
+        """Store a person's utilized-rights entry, replacing any earlier one."""
+        entry = parcel.utilized_entry or UtilizedEntryRow()
+        for field in _MANUAL_FIELDS:
+            setattr(entry, field, getattr(manual, field))
+        entry.entered_at = utcnow()
+        parcel.utilized_entry = entry
+        self._session.flush()
+        return entry
+
+    def clear_utilized(self, parcel: ParcelRow) -> bool:
+        """Remove a parcel's utilized-rights entry; False when it had none."""
+        if parcel.utilized_entry is None:
+            return False
+        parcel.utilized_entry = None
+        self._session.flush()
+        return True
+
     def mark_fetched(self, parcel: ParcelRow, *, error: str | None = None) -> None:
         parcel.rights_fetched_at = utcnow()
         parcel.rights_error = error
@@ -432,6 +457,7 @@ class ParcelRepository:
                 .options(
                     selectinload(ParcelRow.reports).selectinload(RightsReportRow.items),
                     selectinload(ParcelRow.plans),
+                    selectinload(ParcelRow.utilized_entry),
                 )
             )
             for parcel in self._session.scalars(query):

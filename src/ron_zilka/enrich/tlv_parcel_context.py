@@ -6,7 +6,6 @@ keeps URLs short and drops neighbours that merely touch the parcel boundary.
 """
 
 import json
-from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx
@@ -15,6 +14,7 @@ from shapely.geometry import LinearRing, LineString
 from shapely.geometry.base import BaseGeometry
 
 from ron_zilka.enrich.tlv_gis import BASE_URL, PARCEL_LAYER, GisError, JsonCache, query_layer
+from ron_zilka.enrich.tlv_permits import epoch_date, latest_building_file, latest_new_building
 from ron_zilka.log import get_logger
 from ron_zilka.rights.models import ParcelContext
 
@@ -67,12 +67,6 @@ def _overlap_share(feature_shape: BaseGeometry | None, parcel: BaseGeometry) -> 
     if feature_shape is None or feature_shape.area <= 0:
         return 0.0
     return float(feature_shape.intersection(parcel).area / feature_shape.area)
-
-
-def _epoch_date(value: Any) -> date | None:
-    if not isinstance(value, int | float) or value <= 0:
-        return None
-    return datetime.fromtimestamp(value / 1000, tz=UTC).date()
 
 
 def _int(value: Any) -> int | None:
@@ -216,13 +210,14 @@ def build_context(
     built = sum(area * (floor or 0) for (_, area), floor in zip(on_parcel, floors, strict=True))
     largest = max(on_parcel, key=lambda pair: pair[1])[0] if on_parcel else {}
 
-    granted = [
-        attrs
+    requests = [
+        feature.get("attributes", {})
         for feature in permits
         if _overlap_share(esri_polygon(feature.get("geometry")), parcel) >= MIN_OVERLAP_SHARE
-        and _epoch_date((attrs := feature.get("attributes", {})).get("permission_date"))
     ]
+    granted = [attrs for attrs in requests if epoch_date(attrs.get("permission_date"))]
     last_permit = max(granted, key=lambda attrs: attrs.get("permission_date") or 0, default=None)
+    new_building = latest_new_building(requests)
 
     listed = [
         feature.get("attributes", {})
@@ -265,7 +260,7 @@ def build_context(
         existing_footprint_sqm=round(footprint, 1) if on_parcel else None,
         existing_built_sqm=round(built, 1) if built else None,
         permits_count=len(granted),
-        last_permit_on=_epoch_date(last_permit.get("permission_date")) if last_permit else None,
+        last_permit_on=epoch_date(last_permit.get("permission_date")) if last_permit else None,
         last_permit_number=(
             str(last_permit["permission_num"])
             if last_permit and last_permit.get("permission_num")
@@ -277,6 +272,14 @@ def build_context(
         preservation_name=preservation_name,
         white_city_zone=white_city_zone,
         tama38_zone=tama38_zone,
+        building_file=latest_building_file(requests),
+        new_building_status=new_building.status if new_building else None,
+        new_building_on=new_building.on if new_building else None,
+        new_building_permit=new_building.number if new_building else None,
+        new_building_units=new_building.units if new_building else None,
+        new_building_floors=new_building.residential_floors if new_building else None,
+        demolished_floors=new_building.demolished_floors if new_building else None,
+        demolished_sqm=new_building.demolished_sqm if new_building else None,
     )
 
 

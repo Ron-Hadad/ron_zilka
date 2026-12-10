@@ -13,8 +13,11 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from ron_zilka.db.repository import ParcelKey
 from ron_zilka.db.schema import ListingRow, ParcelRow, RightsReportRow
+from ron_zilka.enrich.tlv_permits import building_file_url
+from ron_zilka.rights.models import UtilizedRights
 from ron_zilka.rights.summary import FLAG_FREEZE
 from ron_zilka.rights.tlv_sheet import sheet_url
+from ron_zilka.rights.utilized import parcel_utilized
 
 
 class ExportFormat(StrEnum):
@@ -28,8 +31,18 @@ CellValue = str | int | float | bool | None
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 # Excel rejects longer cell values.
 _MAX_CELL_CHARS = 32_000
-_LINK_HEADERS = frozenset({"url", "rights_sheet_url"})
-_WIDE_HEADERS = frozenset({"url", "building_rights_snippet", "title", "rights_sheet_url", "note"})
+_LINK_HEADERS = frozenset({"url", "rights_sheet_url", "building_file_url"})
+_WIDE_HEADERS = frozenset(
+    {
+        "url",
+        "building_rights_snippet",
+        "title",
+        "rights_sheet_url",
+        "building_file_url",
+        "utilized_notes",
+        "note",
+    }
+)
 
 
 def _national_phone(e164: str) -> str:
@@ -88,11 +101,17 @@ def primary_report(parcel: ParcelRow) -> RightsReportRow | None:
     return max(parsed, key=lambda report: (report.total_area_sqm or -1.0, -int(report.id or 0)))
 
 
-def unused_rights_sqm(parcel: ParcelRow, report: RightsReportRow | None) -> float | None:
-    """Approved above-ground area minus the estimated built area; an estimate either way."""
-    if report is None or report.total_area_sqm is None or parcel.existing_built_sqm is None:
+def unused_rights_sqm(report: RightsReportRow | None, utilized: UtilizedRights) -> float | None:
+    """Approved above-ground area minus the utilized total; an estimate either way."""
+    if report is None or report.total_area_sqm is None or utilized.total_sqm is None:
         return None
-    return round(report.total_area_sqm - parcel.existing_built_sqm, 1)
+    return round(report.total_area_sqm - utilized.total_sqm, 1)
+
+
+def unused_units(report: RightsReportRow | None, utilized: UtilizedRights) -> int | None:
+    if report is None or report.max_units is None or utilized.units is None:
+        return None
+    return report.max_units - utilized.units
 
 
 def _pending_plans(parcel: ParcelRow) -> str:
@@ -105,30 +124,44 @@ def _pending_plans(parcel: ParcelRow) -> str:
     )
 
 
-RightsGetter = Callable[[ParcelRow, RightsReportRow | None], CellValue]
+RightsGetter = Callable[[ParcelRow, RightsReportRow | None, UtilizedRights], CellValue]
 
 RIGHTS_COLUMNS: tuple[tuple[str, RightsGetter], ...] = (
-    ("rights_land_use", lambda p, r: _joined(p.land_uses)),
-    ("rights_plans", lambda p, r: _joined(r.governing_plans) if r else None),
-    ("rights_model", lambda p, r: r.rights_model if r else None),
-    ("rights_option", lambda p, r: r.option_label if r else None),
-    ("approved_max_floors", lambda p, r: r.max_floors if r else None),
-    ("approved_max_units", lambda p, r: r.max_units if r else None),
-    ("approved_area_sqm", lambda p, r: r.total_area_sqm if r else None),
-    ("approved_area_is_estimate", lambda p, r: r.area_is_estimate if r else None),
-    ("estimate_confidence", lambda p, r: r.estimate_confidence if r else None),
-    ("freeze_77_78", lambda p, r: FLAG_FREEZE in r.flags if r else None),
-    ("pending_plans", lambda p, r: _pending_plans(p)),
-    ("rights_flags", lambda p, r: _joined(r.flags) if r else None),
-    ("existing_floors", lambda p, r: p.existing_max_floors),
-    ("existing_year_built", lambda p, r: p.existing_year_built),
-    ("existing_built_sqm", lambda p, r: p.existing_built_sqm),
-    ("unused_rights_sqm_estimate", unused_rights_sqm),
-    ("preservation", lambda p, r: p.preservation),
-    ("rights_sheet_url", lambda p, r: sheet_url(p.gush, p.helka)),
+    ("rights_land_use", lambda p, r, u: _joined(p.land_uses)),
+    ("rights_plans", lambda p, r, u: _joined(r.governing_plans) if r else None),
+    ("rights_model", lambda p, r, u: r.rights_model if r else None),
+    ("rights_option", lambda p, r, u: r.option_label if r else None),
+    ("approved_max_floors", lambda p, r, u: r.max_floors if r else None),
+    ("approved_max_units", lambda p, r, u: r.max_units if r else None),
+    ("approved_area_sqm", lambda p, r, u: r.total_area_sqm if r else None),
+    ("approved_area_is_estimate", lambda p, r, u: r.area_is_estimate if r else None),
+    ("estimate_confidence", lambda p, r, u: r.estimate_confidence if r else None),
+    ("freeze_77_78", lambda p, r, u: FLAG_FREEZE in r.flags if r else None),
+    ("pending_plans", lambda p, r, u: _pending_plans(p)),
+    ("rights_flags", lambda p, r, u: _joined(r.flags) if r else None),
+    ("existing_floors", lambda p, r, u: p.existing_max_floors),
+    ("existing_year_built", lambda p, r, u: p.existing_year_built),
+    ("existing_built_sqm", lambda p, r, u: p.existing_built_sqm),
+    ("utilized_main_sqm", lambda p, r, u: u.main_sqm),
+    ("utilized_service_sqm", lambda p, r, u: u.service_sqm),
+    ("utilized_total_sqm", lambda p, r, u: u.total_sqm),
+    ("utilized_area_source", lambda p, r, u: u.area_source),
+    ("utilized_floors", lambda p, r, u: u.floors),
+    ("utilized_floors_source", lambda p, r, u: u.floors_source),
+    ("utilized_units", lambda p, r, u: u.units),
+    ("utilized_units_source", lambda p, r, u: u.units_source),
+    ("utilized_units_per_dunam", lambda p, r, u: u.units_per_dunam),
+    ("utilized_notes", lambda p, r, u: "; ".join(u.notes)),
+    ("unused_rights_sqm_estimate", lambda p, r, u: unused_rights_sqm(r, u)),
+    ("unused_units", lambda p, r, u: unused_units(r, u)),
+    ("new_building_status", lambda p, r, u: p.new_building_status),
+    ("preservation", lambda p, r, u: p.preservation),
+    ("rights_sheet_url", lambda p, r, u: sheet_url(p.gush, p.helka)),
+    ("building_file_url", lambda p, r, u: building_file_url(p.gush, p.helka)),
+    ("building_file", lambda p, r, u: p.building_file),
     (
         "rights_fetched_at",
-        lambda p, r: (
+        lambda p, r, u: (
             p.rights_fetched_at.isoformat(timespec="seconds") if p.rights_fetched_at else None
         ),
     ),
@@ -158,7 +191,7 @@ ITEM_HEADERS = [
 Parcels = Mapping[ParcelKey, ParcelRow]
 
 
-def _safe(value: CellValue) -> CellValue:
+def safe_cell(value: CellValue) -> CellValue:
     if isinstance(value, str):
         value = value[:_MAX_CELL_CHARS]
         if value.startswith(_FORMULA_PREFIXES):
@@ -179,8 +212,9 @@ def _record(row: ListingRow, parcels: Parcels) -> list[CellValue]:
         values.extend(None for _ in RIGHTS_COLUMNS)
     else:
         report = primary_report(parcel)
-        values.extend(getter(parcel, report) for _, getter in RIGHTS_COLUMNS)
-    return [_safe(value) for value in values]
+        utilized = parcel_utilized(parcel)
+        values.extend(getter(parcel, report, utilized) for _, getter in RIGHTS_COLUMNS)
+    return [safe_cell(value) for value in values]
 
 
 def to_records(rows: Sequence[ListingRow], parcels: Parcels | None = None) -> list[list[CellValue]]:
@@ -216,7 +250,7 @@ def item_records(rows: Sequence[ListingRow], parcels: Parcels) -> list[list[Cell
                     item.plan,
                     item.note,
                 ]
-                records.append([_safe(value) for value in values])
+                records.append([safe_cell(value) for value in values])
     return records
 
 

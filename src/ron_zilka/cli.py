@@ -8,6 +8,7 @@ from typing import Annotated
 
 import httpx
 import typer
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from ron_zilka.cities import CITIES, City, get_city
@@ -18,6 +19,7 @@ from ron_zilka.db.schema import ParcelRow
 from ron_zilka.enrich import ParcelLookup
 from ron_zilka.enrich.tlv_gis import TelAvivGis
 from ron_zilka.enrich.tlv_parcel_context import TelAvivParcelContext
+from ron_zilka.enrich.tlv_permits import building_file_url
 from ron_zilka.export import ExportFormat, export_listings
 from ron_zilka.http_client import make_client
 from ron_zilka.log import configure_logging, get_logger
@@ -25,10 +27,13 @@ from ron_zilka.models import Source, utcnow
 from ron_zilka.pipeline import collect as collect_listings
 from ron_zilka.pipeline import enrich_missing_parcels, enrich_rights, reparse_rights
 from ron_zilka.rights import ParcelContextProvider, RightsProvider
+from ron_zilka.rights.models import ManualUtilized
 from ron_zilka.rights.tlv_sheet import TelAvivRightsSheet
+from ron_zilka.rights.utilized import parcel_utilized
 from ron_zilka.sources.base import FetchOptions
 from ron_zilka.sources.browser import BrowserSetupError, install_chromium, verify_browser
 from ron_zilka.sources.registry import open_source, uses_browser
+from ron_zilka.utilized_io import EntriesError, read_entries, validation_messages, write_template
 
 app = typer.Typer(help="Collect and analyze for-sale property listings.", no_args_is_help=True)
 db_app = typer.Typer(help="Database maintenance.", no_args_is_help=True)
@@ -36,9 +41,14 @@ browser_app = typer.Typer(help="Playwright browser setup and diagnostics.", no_a
 rights_app = typer.Typer(
     help="Approved building rights from official municipal rights sheets.", no_args_is_help=True
 )
+utilized_app = typer.Typer(
+    help="Utilized building rights (what is built today), entered from the building file.",
+    no_args_is_help=True,
+)
 app.add_typer(db_app, name="db")
 app.add_typer(browser_app, name="browser")
 app.add_typer(rights_app, name="rights")
+app.add_typer(utilized_app, name="utilized")
 
 log = get_logger(__name__)
 
@@ -355,6 +365,29 @@ def _format_number(value: float | None, unit: str = "") -> str:
     return f"{text}{unit}"
 
 
+def _sourced(value: float | None, source: str | None, unit: str = "") -> str:
+    return f"{_format_number(value, unit)} ({source})" if value is not None else "-"
+
+
+def _echo_utilized(parcel: ParcelRow) -> None:
+    utilized = parcel_utilized(parcel)
+    typer.echo(
+        f"Utilized: total {_sourced(utilized.total_sqm, utilized.area_source, ' m²')}, "
+        f"main {_format_number(utilized.main_sqm, ' m²')}, "
+        f"service {_format_number(utilized.service_sqm, ' m²')}, "
+        f"floors {_sourced(utilized.floors, utilized.floors_source)}, "
+        f"units {_sourced(utilized.units, utilized.units_source)}, "
+        f"units per dunam {_format_number(utilized.units_per_dunam)}"
+    )
+    for note in utilized.notes:
+        typer.echo(f"  - {note}")
+    entry = parcel.utilized_entry
+    if entry is not None and entry.document_url:
+        typer.echo(f"  document: {entry.document_url}")
+    file_number = f" (file {parcel.building_file})" if parcel.building_file else ""
+    typer.echo(f"Building file{file_number}: {building_file_url(parcel.gush, parcel.helka)}")
+
+
 def _echo_parcel(parcel: ParcelRow, sheet_url: str) -> None:
     address = " ".join(part for part in (parcel.street, parcel.house_number) if part)
     typer.echo(f"Gush {parcel.gush} Helka {parcel.helka}  {address}")
@@ -373,6 +406,7 @@ def _echo_parcel(parcel: ParcelRow, sheet_url: str) -> None:
             f"{parcel.existing_max_floors or '-'} floors, built {parcel.existing_year_built or '-'}"
             f", ~{_format_number(parcel.existing_built_sqm, ' m²')} built"
         )
+    _echo_utilized(parcel)
     context = [
         f"preservation: {parcel.preservation_name or 'yes'}" if parcel.preservation else None,
         f"White City: {parcel.white_city_zone}" if parcel.white_city_zone else None,
@@ -466,3 +500,120 @@ def rights_reparse(city: CityOption = "tel-aviv") -> None:
     session_factory = _prepare_database(settings)
     count = asyncio.run(reparse_rights(session_factory, city=target_city))
     typer.echo(f"Re-parsed {count} rights reports.")
+
+
+@utilized_app.command("set")
+def utilized_set(
+    gush: int,
+    helka: int,
+    main_sqm: Annotated[float | None, typer.Option(help="Main area (שטח עיקרי), m².")] = None,
+    service_sqm: Annotated[
+        float | None, typer.Option(help="Service area (שטחי שירות), m².")
+    ] = None,
+    total_sqm: Annotated[
+        float | None, typer.Option(help="Total built area, m²; defaults to main + service.")
+    ] = None,
+    floors: Annotated[int | None, typer.Option(help="Floors built.")] = None,
+    units: Annotated[int | None, typer.Option(help='Housing units built (יח"ד).')] = None,
+    note: Annotated[str | None, typer.Option(help="Where the figures come from.")] = None,
+    document_url: Annotated[str | None, typer.Option(help="Link to the source document.")] = None,
+    city: CityOption = "tel-aviv",
+) -> None:
+    """Record what is built on a parcel. Values not given keep their earlier entry."""
+    given = {
+        "main_sqm": main_sqm,
+        "service_sqm": service_sqm,
+        "total_sqm": total_sqm,
+        "floors": floors,
+        "units": units,
+        "note": note,
+        "document_url": document_url,
+    }
+    settings = get_settings()
+    target_city = _resolve_city(city)
+    session_factory = _prepare_database(settings)
+    with session_factory() as session:
+        repository = ParcelRepository(session)
+        parcel = repository.get_or_create(target_city.name_he, gush, helka)
+        entry = parcel.utilized_entry
+        earlier = {name: getattr(entry, name) for name in given} if entry else {}
+        try:
+            manual = ManualUtilized.model_validate(
+                earlier | {name: value for name, value in given.items() if value is not None}
+            )
+        except ValidationError as error:
+            session.rollback()
+            typer.echo(f"Not saved: {validation_messages(error)}", err=True)
+            raise typer.Exit(code=1) from None
+        repository.set_utilized(parcel, manual)
+        session.commit()
+        typer.echo(f"Gush {gush} Helka {helka}")
+        _echo_utilized(parcel)
+
+
+@utilized_app.command("clear")
+def utilized_clear(gush: int, helka: int, city: CityOption = "tel-aviv") -> None:
+    """Remove a parcel's entered utilized rights."""
+    settings = get_settings()
+    target_city = _resolve_city(city)
+    session_factory = _prepare_database(settings)
+    with session_factory() as session:
+        repository = ParcelRepository(session)
+        parcel = repository.get(target_city.name_he, gush, helka)
+        if parcel is None or not repository.clear_utilized(parcel):
+            typer.echo(f"No entry for {gush}/{helka}.")
+            return
+        session.commit()
+    typer.echo(f"Cleared the entry for {gush}/{helka}.")
+
+
+@utilized_app.command("template")
+def utilized_template(
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="CSV file to write.")
+    ] = None,
+    city: CityOption = "tel-aviv",
+    missing_only: Annotated[bool, typer.Option(help="Only parcels without an entry yet.")] = False,
+) -> None:
+    """Write a CSV of listed parcels with building file links, to fill in and import."""
+    settings = get_settings()
+    target_city = _resolve_city(city)
+    session_factory = _prepare_database(settings)
+    path = output or (
+        settings.data_dir
+        / "exports"
+        / f"utilized-{target_city.slug}-{datetime.now():%Y%m%d-%H%M}.csv"
+    )
+    with session_factory() as session:
+        repository = ParcelRepository(session)
+        keys = repository.listed_keys(city=target_city.name_he)
+        parcels = repository.by_keys(target_city.name_he, keys)
+        if missing_only:
+            keys = [key for key in keys if key not in parcels or not parcels[key].utilized_entry]
+        write_template(path, keys, parcels)
+    typer.echo(f"Wrote {len(keys)} parcels to {path}")
+
+
+@utilized_app.command("import")
+def utilized_import(
+    path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Filled template.")],
+    city: CityOption = "tel-aviv",
+) -> None:
+    """Load filled rows of a template. Each row replaces that parcel's earlier entry."""
+    try:
+        rows = read_entries(path)
+    except EntriesError as error:
+        typer.echo("Nothing imported; fix these rows first:", err=True)
+        for message in error.errors:
+            typer.echo(f"  {message}", err=True)
+        raise typer.Exit(code=1) from None
+    settings = get_settings()
+    target_city = _resolve_city(city)
+    session_factory = _prepare_database(settings)
+    with session_factory() as session:
+        repository = ParcelRepository(session)
+        for row in rows:
+            parcel = repository.get_or_create(target_city.name_he, row.gush, row.helka)
+            repository.set_utilized(parcel, row.manual)
+        session.commit()
+    typer.echo(f"Imported {len(rows)} entries.")
